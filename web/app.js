@@ -34,6 +34,7 @@ const state = {
   artworkReviewScrollAnchor: null,
   caseExtraction: null,
   caseExtractionTimer: null,
+  pollingCaseExtraction: false,
 };
 const $ = (id) => document.getElementById(id);
 const unsupportedDirectModelMessage = "此模型暂不支持接近 1:2 的直接生图。请选择 Seedream v5 Pro 或 Hy Image 3.5。";
@@ -181,37 +182,51 @@ function caseExtractionSetMessage(message, kind = "") {
   setMessage("case-extraction-message", message, kind);
 }
 
-function caseExtractionParseCorners(value) {
-  const points = String(value || "").split(";").map((item) => item.trim().split(",").map(Number));
-  if (points.length !== 4 || points.some((point) => point.length !== 2 || point.some((number) => !Number.isFinite(number)))) {
-    throw new Error("请按 x1,y1;x2,y2;x3,y3;x4,y4 填写四角坐标。");
-  }
-  return points;
+function positionCaseCorners() {
+  const { corners, source_size: [width, height] } = state.caseExtraction;
+  const source = $("case-extraction-source");
+  const normalized = corners.map(([x, y]) => [x / width * 100, y / height * 100]);
+  source.querySelector("polygon").setAttribute("points", normalized.map((point) => point.join(",")).join(" "));
+  source.querySelectorAll("[data-case-corner]").forEach((handle) => {
+    const [x, y] = normalized[Number(handle.dataset.caseCorner)];
+    handle.style.left = `${x}%`;
+    handle.style.top = `${y}%`;
+  });
 }
 
 function renderCaseExtraction(snapshot) {
   const status = snapshot?.status || "idle";
   const tag = $("case-extraction-status-tag");
-  const labels = { idle: "等待上传", queued: "排队中", processing: "提取中", running: "提取中", needs_correction: "需要校正", succeeded: "已完成", failed: "失败" };
+  const labels = { idle: "等待上传", queued: "排队中", running: "提取中", needs_correction: "需要校正", succeeded: "已完成", failed: "失败", cancelled: "已取消" };
   tag.textContent = labels[status] || status;
   const source = $("case-extraction-source");
-  const sourceUrl = snapshot?.source_url || snapshot?.original_url || "";
+  const sourceUrl = snapshot?.source_url;
+  const needsCorrection = ["needs_correction", "failed"].includes(status) && !snapshot.artwork_id && !retrievalOnly();
   if (sourceUrl) {
-    const corners = snapshot?.corners || snapshot?.detected_corners || [];
-    const size = snapshot?.source_size || [1000, 1000];
-    const handles = corners.length === 4 ? corners.map((point, index) => (
-      `<button type="button" class="case-extraction-handle" data-case-corner="${index}" aria-label="调整第 ${index + 1} 个角" style="left:${point[0] / size[0] * 100}%;top:${point[1] / size[1] * 100}%"></button>`
+    const [width, height] = snapshot.source_size || [];
+    const showCorners = width > 0 && height > 0 && (snapshot.corners?.length === 4 || needsCorrection);
+    if (showCorners && snapshot.corners?.length !== 4) {
+      const halfWidth = Math.min(width * 0.32, height * 0.21);
+      const left = Math.round(width / 2 - halfWidth), right = Math.round(width / 2 + halfWidth);
+      const top = Math.round(height / 2 - 2 * halfWidth), bottom = Math.round(height / 2 + 2 * halfWidth);
+      snapshot.corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+    }
+    const outline = showCorners ? '<svg class="case-extraction-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon vector-effect="non-scaling-stroke"></polygon></svg>' : "";
+    const handles = showCorners && needsCorrection ? ["左上", "右上", "右下", "左下"].map((label, index) => (
+      `<button type="button" class="case-extraction-handle" data-case-corner="${index}" aria-label="调整${label}角"></button>`
     )).join("") : "";
-    source.innerHTML = `<div class="case-extraction-source-inner"><img class="case-extraction-image" src="${escapeHtml(sourceUrl)}" alt="手机壳原图">${handles}</div>`;
+    const maxWidth = width > 0 && height > 0 ? ` style="max-width:${420 * width / height}px"` : "";
+    source.innerHTML = `<div class="case-extraction-source-inner"${maxWidth}><img class="case-extraction-image" src="${escapeHtml(sourceUrl)}" alt="手机壳原图">${outline}${handles}</div>`;
+    if (showCorners) positionCaseCorners();
   }
   const result = $("case-extraction-result");
-  const resultUrl = snapshot?.result_url || snapshot?.image_url || snapshot?.artwork_image_url || "";
+  const resultUrl = snapshot?.result_url;
   if (resultUrl) result.innerHTML = `<img class="case-extraction-image" src="${escapeHtml(resultUrl)}" alt="提取后的平面印花">`;
-  else if (status !== "idle") result.innerHTML = `<span class="canvas-placeholder"><strong>${escapeHtml(snapshot?.message || labels[status] || "处理中")}</strong><span>${snapshot?.progress ? `${snapshot.progress}%` : ""}</span></span>`;
-  const corners = snapshot?.corners || snapshot?.detected_corners || [];
-  if (corners.length === 4) $("case-extraction-corners").value = corners.map((point) => point.join(",")).join(";");
-  const needsCorrection = status === "needs_correction";
-  $("case-extraction-corners-field").classList.toggle("hidden", !needsCorrection);
+  else if (status !== "idle") {
+    const progress = status === "running" ? `<span>${Number(snapshot.progress) || 0}%</span>` : "";
+    result.innerHTML = `<span class="canvas-placeholder"><strong>${needsCorrection ? "等待四角校正" : escapeHtml(labels[status] || status)}</strong>${progress}</span>`;
+  }
+  $("case-extraction-correction-hint").classList.toggle("hidden", !needsCorrection);
   $("retry-case-extraction").classList.toggle("hidden", !needsCorrection);
   $("open-case-extraction-artwork").classList.toggle("hidden", !snapshot?.artwork_id);
   if (snapshot?.status === "failed") caseExtractionSetMessage(snapshot.message || "提取失败，原图和处理记录已保留。", "error");
@@ -221,17 +236,21 @@ function renderCaseExtraction(snapshot) {
 
 async function pollCaseExtraction() {
   const current = state.caseExtraction;
-  if (!current?.intake_id) return;
+  if (!current?.intake_id || state.pollingCaseExtraction) return;
+  state.pollingCaseExtraction = true;
   try {
     const snapshot = await api(`/api/case-extractions/${encodeURIComponent(current.intake_id)}`, { cache: "no-store" });
-    state.caseExtraction = { ...current, ...snapshot };
+    if (current !== state.caseExtraction) return;
+    state.caseExtraction = snapshot;
     renderCaseExtraction(state.caseExtraction);
     if (["queued", "processing", "running"].includes(snapshot.status)) return;
     window.clearInterval(state.caseExtractionTimer);
     state.caseExtractionTimer = null;
     if (snapshot.artwork_id) await loadArtworks();
   } catch (error) {
-    caseExtractionSetMessage(`读取提取进度失败：${error.message}`, "error");
+    if (current === state.caseExtraction) caseExtractionSetMessage(`读取提取进度失败：${error.message}`, "error");
+  } finally {
+    state.pollingCaseExtraction = false;
   }
 }
 
@@ -265,18 +284,17 @@ async function submitCaseExtraction() {
 }
 
 async function retryCaseExtraction() {
-  if (!state.caseExtraction?.intake_id) return;
-  let corners;
-  try { corners = caseExtractionParseCorners($("case-extraction-corners").value); }
-  catch (error) { caseExtractionSetMessage(error.message, "error"); return; }
+  const current = state.caseExtraction;
+  if (!current?.intake_id || current.corners?.length !== 4) return;
   const button = $("retry-case-extraction");
   button.disabled = true;
   caseExtractionSetMessage("正在按校正后的四角重新提取……");
   try {
-    const result = await api(`/api/case-extractions/${encodeURIComponent(state.caseExtraction.intake_id)}/corners`, {
-      method: "PUT", body: JSON.stringify({ corners }),
+    const result = await api(`/api/case-extractions/${encodeURIComponent(current.intake_id)}/corners`, {
+      method: "PUT", body: JSON.stringify({ corners: current.corners }),
     });
-    state.caseExtraction = { ...state.caseExtraction, ...result, status: result.status || "processing" };
+    if (current !== state.caseExtraction) return;
+    state.caseExtraction = result;
     renderCaseExtraction(state.caseExtraction);
     startCaseExtractionPolling();
   } catch (error) {
@@ -2368,33 +2386,40 @@ $("test-connection").addEventListener("click", testConnection);
 $("save-repair-model").addEventListener("click", saveRepairModelFromButton);
 $("test-repair-model").addEventListener("click", testRepairModel);
 $("delete-repair-model").addEventListener("click", deleteRepairModel);
-$("process-customer-image").addEventListener("click", submitCustomerImage);$("start-case-extraction").addEventListener("click", submitCaseExtraction);
+$("process-customer-image").addEventListener("click", submitCustomerImage);
+$("start-case-extraction").addEventListener("click", submitCaseExtraction);
 $("retry-case-extraction").addEventListener("click", retryCaseExtraction);
 $("case-extraction-source").addEventListener("pointerdown", (event) => {
   const handle = event.target.closest("[data-case-corner]");
-  if (!handle) return;
+  if (!handle || event.button !== 0) return;
   event.preventDefault();
-  state.caseExtractionDragCorner = Number(handle.dataset.caseCorner);
-  handle.setPointerCapture?.(event.pointerId);
+  handle.focus({ preventScroll: true });
+  handle.setPointerCapture(event.pointerId);
 });
+function moveCaseCorner(handle, x, y) {
+  const [width, height] = state.caseExtraction.source_size;
+  state.caseExtraction.corners[Number(handle.dataset.caseCorner)] = [
+    Math.round(Math.max(0, Math.min(width - 1, x))),
+    Math.round(Math.max(0, Math.min(height - 1, y))),
+  ];
+  positionCaseCorners();
+}
 $("case-extraction-source").addEventListener("pointermove", (event) => {
-  const index = state.caseExtractionDragCorner;
-  if (!Number.isInteger(index) || !state.caseExtraction?.corners?.[index]) return;
-  const container = $("case-extraction-source").querySelector(".case-extraction-source-inner");
-  if (!container) return;
-  const rect = container.getBoundingClientRect();
-  const size = state.caseExtraction.source_size || state.caseExtraction.image_size || [1000, 1000];
-  const x = Math.max(0, Math.min(size[0], (event.clientX - rect.left) / rect.width * size[0]));
-  const y = Math.max(0, Math.min(size[1], (event.clientY - rect.top) / rect.height * size[1]));
-  state.caseExtraction.corners[index] = [Math.round(x), Math.round(y)];
-  $("case-extraction-corners").value = state.caseExtraction.corners.map((point) => point.join(",")).join(";");
-  container.querySelectorAll("[data-case-corner]").forEach((cornerHandle) => {
-    const point = state.caseExtraction.corners[Number(cornerHandle.dataset.caseCorner)];
-    cornerHandle.style.left = `${point[0] / size[0] * 100}%`;
-    cornerHandle.style.top = `${point[1] / size[1] * 100}%`;
-  });
+  const handle = event.target.closest("[data-case-corner]");
+  if (!handle?.hasPointerCapture(event.pointerId)) return;
+  const rect = handle.parentElement.querySelector("img").getBoundingClientRect();
+  const [width, height] = state.caseExtraction.source_size;
+  moveCaseCorner(handle, (event.clientX - rect.left) / rect.width * width, (event.clientY - rect.top) / rect.height * height);
 });
-$("case-extraction-source").addEventListener("pointerup", () => { state.caseExtractionDragCorner = null; });
+$("case-extraction-source").addEventListener("keydown", (event) => {
+  const handle = event.target.closest("[data-case-corner]");
+  const offset = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+  if (!handle || !offset) return;
+  event.preventDefault();
+  const [x, y] = state.caseExtraction.corners[Number(handle.dataset.caseCorner)];
+  const step = event.shiftKey ? 10 : 1;
+  moveCaseCorner(handle, x + offset[0] * step, y + offset[1] * step);
+});
 $("open-case-extraction-artwork").addEventListener("click", async () => {
   const id = state.caseExtraction?.artwork_id;
   if (!id) return;

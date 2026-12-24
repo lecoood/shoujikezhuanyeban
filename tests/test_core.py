@@ -56,6 +56,20 @@ class PrintWorkflowTests(unittest.TestCase):
         detected_area = cv2.contourArea(np.asarray(corners, dtype=np.float32).reshape(-1, 1, 2))
         self.assertGreater(detected_area, 640 * 900 * 0.2)
 
+    def test_phone_case_print_removes_a_light_camera_module_with_multiple_lenses(self):
+        source = Image.new("RGB", (240, 480), (110, 20, 38))
+        draw = ImageDraw.Draw(source)
+        draw.rounded_rectangle((12, 16, 124, 129), radius=14, fill=(232, 221, 197))
+        for x, y in ((41, 43), (92, 69), (43, 101)):
+            draw.ellipse((x - 15, y - 15, x + 15, y + 15), fill=(17, 18, 20))
+        draw.rectangle((82, 300, 158, 360), fill=(36, 90, 170))
+        corners = [[0, 0], [239, 0], [239, 479], [0, 479]]
+
+        result = extract_phone_case_print(source, corners, output_size=source.size)
+
+        np.testing.assert_allclose(result.getpixel((90, 69))[:3], (110, 20, 38), atol=10)
+        self.assertEqual(result.getpixel((120, 330))[:3], (36, 90, 170))
+
     def test_prompt_guidance_is_valid_utf8_chinese(self):
         prompt_constants = (
             core.AUTO_PALETTE_GUIDANCE,

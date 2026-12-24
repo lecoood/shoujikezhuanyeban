@@ -56,6 +56,7 @@ from workbench_core import (
     APP_NAME,
     APP_ROOT,
     ASSET_PSD,
+    CASE_SURFACE_AUTO_CONFIDENCE,
     EXPORT_DIR,
     CUSTOMER_IMAGE_BUDGET_RMB,
     KEYRING_SERVICE,
@@ -91,6 +92,7 @@ from workbench_core import (
     save_json,
     segment_customer_subject,
     validate_customer_image,
+    validate_case_corners,
 )
 from model_providers import edit_image, probe_image_edit_endpoint
 
@@ -1628,9 +1630,9 @@ def _case_extraction_update(job_id: str, **values: Any) -> dict[str, Any]:
             raise ValueError("提取任务状态已丢失。")
         job.update(values)
         snapshot = dict(job)
+        _case_extraction_state(snapshot["intake_id"], snapshot)
         if ACCOUNT.get():
             accounts().save_job(snapshot)
-    _case_extraction_state(snapshot["intake_id"], snapshot)
     return snapshot
 
 
@@ -1689,8 +1691,20 @@ def _run_case_extraction_job(job_id: str, corners=None) -> None:
         _case_extraction_update(job_id, status="running", stage="detecting", progress=8, message="正在识别手机壳印花区域。")
         with Image.open(folder / "original_normalized.png") as source_image:
             source = ImageOps.exif_transpose(source_image).convert("RGBA")
-        detected, confidence = detect_case_surface(source, corners)
+        try:
+            detected, confidence = detect_case_surface(source, corners)
+        except ValueError:
+            if corners is not None:
+                raise
+            detected, confidence = (), 0.0
         normalized_corners = [[round(float(x), 3), round(float(y), 3)] for x, y in detected]
+        if confidence < CASE_SURFACE_AUTO_CONFIDENCE:
+            _case_extraction_update(
+                job_id, status="needs_correction", stage="needs_correction",
+                corners=normalized_corners, confidence=float(confidence),
+                message="壳面边缘识别不确定。请把四个角拖到印花内边缘，再点「重新提取」。",
+            )
+            return
         _case_extraction_update(job_id, corners=normalized_corners, confidence=float(confidence), stage="extracting", progress=35, message="正在透视校正并修复镜头孔与遮挡区域。")
         extracted = extract_case_print(source, detected, (COMPOSITION_WIDTH, COMPOSITION_HEIGHT))
         extracted.save(folder / "extracted.png", format="PNG")
@@ -1704,24 +1718,36 @@ def _run_case_extraction_job(job_id: str, corners=None) -> None:
                 preview_errors.append({"index": index, "message": str(exc)})
         _case_extraction_update(job_id, status="succeeded", stage="complete", progress=100, artwork_id=artwork.artwork_id, preview_errors=preview_errors, message="手机壳印花提取完成，作品已加入作品列表。" if not preview_errors else "印花已提取，但部分场景预览失败。", completed_at=datetime.now().isoformat(timespec="seconds"))
     except Exception as exc:
-        if corners is None and not initial.get("manual_retry"):
-            _case_extraction_update(job_id, status="needs_correction", stage="needs_correction", progress=100, message=f"自动识别失败，请调整四角后重新提取。{str(exc)[:500]}", diagnostics={"error": str(exc)[:800]}, completed_at=datetime.now().isoformat(timespec="seconds"))
-        else:
-            _case_extraction_update(job_id, status="failed", stage="failed", progress=100, message=str(exc)[:800], diagnostics={"error": str(exc)[:800]}, completed_at=datetime.now().isoformat(timespec="seconds"))
+        _case_extraction_update(job_id, status="failed", stage="failed", progress=100, message=str(exc)[:800], diagnostics={"error": str(exc)[:800]}, completed_at=datetime.now().isoformat(timespec="seconds"))
 
 
-def _queue_case_extraction(job: dict[str, Any], *, corners=None) -> None:
+def _run_queued_case_extraction(job: dict[str, Any], corners) -> None:
+    job_id = job["job_id"]
+    account = ACCOUNT.get()
+    try:
+        if account:
+            if accounts().job(account["id"], job_id)["status"] != "queued":
+                return
+            try:
+                _verify_job_active()
+            except HTTPException as exc:
+                _case_extraction_update(job_id, status="cancelled", stage="cancelled", message=exc.detail)
+                return
+        _run_case_extraction_job(job_id, corners)
+    finally:
+        with JOBS_LOCK:
+            if JOBS.get(job_id) is job:
+                JOBS.pop(job_id)
+
+
+def _queue_case_extraction(job: dict[str, Any]) -> None:
     account = ACCOUNT.get()
     with JOBS_LOCK:
-        if account and not job.get("manual_retry"):
+        if account:
             accounts().submit(account["id"], job, 0, _job_billing())
         JOBS[job["job_id"]] = job
-    _case_extraction_state(job["intake_id"], job)
-    context = copy_context()
-    if account:
-        GENERATION_EXECUTOR.submit(context.run, _run_account_job, _run_case_extraction_job, job["job_id"], (corners,))
-    else:
-        GENERATION_EXECUTOR.submit(context.run, _run_case_extraction_job, job["job_id"], corners)
+        _case_extraction_state(job["intake_id"], job)
+    GENERATION_EXECUTOR.submit(copy_context().run, _run_queued_case_extraction, job, None)
 
 
 def _customer_repair_prompt(description: str, attempt: int, validation: dict[str, Any] | None) -> str:
@@ -2441,32 +2467,32 @@ def get_case_extraction(intake_id: str):
 
 @app.put("/api/case-extractions/{intake_id}/corners")
 def retry_case_extraction(intake_id: str, body: dict[str, Any]):
-    folder = _case_extraction_folder(intake_id)
+    folder = _require_case_extraction_owner(intake_id)
     corners = body.get("corners")
     if not isinstance(corners, list) or len(corners) != 4:
         raise HTTPException(status_code=400, detail="需要提供四个角点。")
     try:
-        parsed = [[float(point[0]), float(point[1])] for point in corners]
-    except (TypeError, ValueError, IndexError) as exc:
-        raise HTTPException(status_code=400, detail="角点坐标格式无效。") from exc
-    account_id = ACCOUNT.get()["id"] if ACCOUNT.get() else "local"
+        with Image.open(folder / "original_normalized.png") as source:
+            parsed = validate_case_corners(corners, source.size).tolist()
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=400, detail="四角无效。请把角点放在照片内，并沿壳面边缘依次排列。") from exc
+    account = ACCOUNT.get()
     with JOBS_LOCK:
-        job = next((item for item in JOBS.values() if item.get("intake_id") == intake_id and item.get("job_type") == "case_extraction" and item.get("account_id", "local") == account_id), None)
-        if job is None:
-            job = load_json(folder / "processing.json", None)
-        if not isinstance(job, dict) or not job.get("job_id") or job.get("account_id", "local") != account_id:
-            raise HTTPException(status_code=404, detail="提取任务不存在。")
-        if account_id != "local":
-            try:
-                job = accounts().job(account_id, job["job_id"])
-            except HTTPException as exc:
-                raise HTTPException(status_code=404, detail="提取任务不存在。") from exc
+        job = load_json(folder / "processing.json", {})
+        if account:
+            _verify_job_active()
+            job = accounts().job(account["id"], job["job_id"])
+        else:
+            job = dict(JOBS.get(job["job_id"], job))
         if job.get("status") not in {"needs_correction", "failed"}:
             raise HTTPException(status_code=409, detail="当前任务不能重新提交角点。")
-        job.update({"status": "queued", "stage": "queued", "progress": 0, "message": "已收到校正角点，重新提取中。", "manual_retry": True, "corners": parsed, "diagnostics": {}, "completed_at": ""})
+        job.update(status="queued", stage="queued", progress=0, message="已收到校正角点，等待重新提取。",
+                   corners=parsed, diagnostics={}, completed_at="")
+        _case_extraction_state(intake_id, job)
+        if account:
+            accounts().save_job(job)
         JOBS[job["job_id"]] = job
-    _case_extraction_state(intake_id, job)
-    _queue_case_extraction(job, corners=parsed)
+    GENERATION_EXECUTOR.submit(copy_context().run, _run_queued_case_extraction, job, parsed)
     return _public_case_extraction(job)
 
 

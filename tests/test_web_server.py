@@ -772,27 +772,45 @@ class BrowserWorkbenchApiTests(unittest.TestCase):
         self.assertEqual(artwork.status_code, 200, artwork.text)
         self.assertEqual(artwork.json()["source_type"], "case_extraction")
 
-    def test_case_extraction_manual_corners_retries_after_detection_failure(self):
+    def test_signed_in_case_extraction_retries_uncertain_corners_once(self):
         source = Image.new("RGB", (600, 1000), "white")
         buffer = io.BytesIO()
         source.save(buffer, format="PNG")
-        with patch.object(web_server.GENERATION_EXECUTOR, "submit", return_value=None):
-            response = self.request("POST", "/api/case-extractions", files={"file": ("case.png", buffer.getvalue(), "image/png")})
-        self.assertEqual(response.status_code, 200, response.text)
-        receipt = response.json()
-        with patch.object(web_server, "detect_case_surface", side_effect=ValueError("no surface")):
-            web_server._run_case_extraction_job(receipt["job_id"])
-        failed = self.request("GET", f"/api/case-extractions/{receipt['intake_id']}").json()
-        self.assertEqual(failed["status"], "needs_correction")
         corners = [[120, 80], [470, 120], [440, 920], [140, 900]]
+        store = web_server.accounts()
+        store.initialize()
+        email, password = "admin@example.test", "example-password-123"
+        store.bootstrap(email, password)
+        session = {
+            "cookies": {web_server.SESSION_COOKIE: store.login(email, password, "tests")},
+            "headers": {"Origin": self.base_url},
+        }
         extracted = Image.new("RGBA", (web_server.COMPOSITION_WIDTH, web_server.COMPOSITION_HEIGHT), (1, 2, 3, 255))
-        with patch.object(web_server, "extract_case_print", return_value=extracted), \
-             patch.object(web_server, "_render_artwork_scene"):
-            with patch.object(web_server.GENERATION_EXECUTOR, "submit", return_value=None):
-                retry = self.request("PUT", f"/api/case-extractions/{receipt['intake_id']}/corners", json={"corners": corners})
+        with patch.object(web_server.GENERATION_EXECUTOR, "submit") as submit, \
+             patch.object(web_server, "extract_case_print", return_value=extracted) as extract, \
+             patch.object(web_server, "_render_artwork_scene") as render:
+            response = self.request("POST", "/api/case-extractions",
+                                    files={"file": ("case.png", buffer.getvalue(), "image/png")}, **session)
+            self.assertEqual(response.status_code, 200, response.text)
+            path = f"/api/case-extractions/{response.json()['intake_id']}"
+            worker, *args = submit.call_args.args
+            with patch.object(web_server, "detect_case_surface", return_value=(corners, 0.45)):
+                worker(*args)
+            failed = self.request("GET", path, **session).json()
+            self.assertEqual(failed["status"], "needs_correction")
+            self.assertEqual(failed["corners"], corners)
+            extract.assert_not_called()
+            invalid = self.request("PUT", path + "/corners",
+                                   json={"corners": [corners[0], corners[2], corners[1], corners[3]]}, **session)
+            self.assertEqual(invalid.status_code, 400, invalid.text)
+            retry = self.request("PUT", path + "/corners", json={"corners": corners}, **session)
             self.assertEqual(retry.status_code, 200, retry.text)
-            web_server._run_case_extraction_job(receipt["job_id"], corners=tuple(map(tuple, corners)))
-        done = self.request("GET", f"/api/case-extractions/{receipt['intake_id']}").json()
+            duplicate = self.request("PUT", path + "/corners", json={"corners": corners}, **session)
+            self.assertEqual(duplicate.status_code, 409, duplicate.text)
+            worker, *args = submit.call_args.args
+            worker(*args)
+            self.assertEqual(render.call_count, 8)
+        done = self.request("GET", path, **session).json()
         self.assertEqual(done["status"], "succeeded")
 
     def test_customer_repair_retries_within_budget_then_saves_validated_artwork(self):

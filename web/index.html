@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f7f5">
   <title>印物工作台 · 天眼阶梯</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261218.3">
+  <link rel="stylesheet" href="/static/style.css?v=20261218.4">
   <script defer src="/static/accounts.js?v=20261214.1"></script>
   <script defer src="/static/reference_queue.js?v=20261216.9"></script>
-  <script defer src="/static/app.js?v=20261218.4"></script>
+  <script defer src="/static/app.js?v=20261218.5"></script>
 </head>
 <body>
   <datalist id="model-service-list"></datalist>
@@ -162,9 +162,8 @@
           <section class="panel extraction-correction-panel">
             <div class="panel-heading"><div><span class="step">02</span><h2>识别与校正</h2></div><span class="tag" id="case-extraction-status-tag">等待上传</span></div>
             <div class="case-extraction-source" id="case-extraction-source"><span class="canvas-placeholder"><strong>上传后显示原图</strong><span>识别失败时可拖动四角校正</span></span></div>
-            <p class="reference-hint">四角参考线和控制点只用于校正，不会进入成品或导出文件。</p>
-            <div class="field hidden" id="case-extraction-corners-field"><label for="case-extraction-corners">四角坐标</label><input id="case-extraction-corners" placeholder="x1,y1;x2,y2;x3,y3;x4,y4"></div>
-            <button class="button-secondary full-button hidden" id="retry-case-extraction" type="button">按校正后的四角重新提取</button>
+            <p class="reference-hint hidden" id="case-extraction-correction-hint">把四个角拖到壳面印花的内边缘，让边框和背景留在框外。也可选中角点后用方向键微调。</p>
+            <button class="button-secondary full-button hidden" id="retry-case-extraction" type="button">重新提取</button>
           </section>
           <section class="panel extraction-result-panel">
             <div class="panel-heading"><div><span class="step">03</span><h2>提取成品</h2></div></div>
