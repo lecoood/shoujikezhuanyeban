@@ -40,12 +40,18 @@ from PIL import Image, ImageCms, ImageOps
 import uvicorn
 
 from accounts import AccountStore, BEIJING, email_address, money, now, status as account_status
+from design_plans import (
+    PRESETS as DESIGN_PRESETS, REFERENCE_VERSION, RULE_VERSION as DESIGN_RULE_VERSION,
+    compile_plan, digest as design_digest, options as design_options,
+)
+from ops.backup_gate import BackupGate, CaptureBusy
 
 from model_providers import (
     PROVIDER_OPTIONS,
     ProviderConnectTimeout,
     ProviderConcurrencyLimit,
     ProviderSubmissionUnconfirmed,
+    build_request_payload,
     direct_generation_size,
     format_api_error,
     generate_image,
@@ -130,6 +136,7 @@ STYLE_OPTIONS = ["细腻纹理", "平面插画", "几何图形", "字体排版",
 PLACEMENT_OPTIONS = ["满版", "局部构图"]
 
 ACCOUNT = ContextVar("workbench_account", default=None)
+BACKUP_GATE = BackupGate(os.environ.get("IMPRINT_BACKUP_GATE_DIR"))
 SESSION_COOKIE = "imprint_session"
 TEMPORARY_HTTP_ORIGIN = "http://81.70.213.82:8088"
 SETTINGS_LOCK = threading.RLock()
@@ -156,8 +163,11 @@ def accounts():
 
 
 def _expire_waiting_jobs():
-    with JOBS_LOCK:
-        accounts().cancel_inactive()
+    try:
+        with BACKUP_GATE.operation(), JOBS_LOCK:
+            accounts().cancel_inactive()
+    except CaptureBusy:
+        return
 
 
 async def _monitor_expiry():
@@ -167,7 +177,7 @@ async def _monitor_expiry():
 
 
 @asynccontextmanager
-async def lifespan(app):
+async def _workbench_lifespan(app):
     configured = os.environ.get("IMPRINT_PUBLIC_URL")
     if configured:
         public = urlparse(configured)
@@ -175,7 +185,8 @@ async def lifespan(app):
                 or public.path not in {"", "/"} or public.query or public.fragment):
             raise RuntimeError("IMPRINT_PUBLIC_URL 须为 HTTPS 站点根地址。")
     if account_mode():
-        accounts().initialize()
+        with BACKUP_GATE.operation():
+            accounts().initialize()
     monitor = asyncio.create_task(_monitor_expiry()) if account_mode() else None
     provider_logger = logging.getLogger("model_providers")
     service_logger = logging.getLogger("uvicorn")
@@ -198,8 +209,16 @@ async def lifespan(app):
             provider_logger.setLevel(previous_log_level)
 
 
+@asynccontextmanager
+async def lifespan(app):
+    with BACKUP_GATE.service(APP_ROOT):
+        async with _workbench_lifespan(app):
+            yield
+
+
 app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+app.middleware("http")(BACKUP_GATE.request)
 
 
 API_KEYS_PATH = USER_DIR / "api_keys.json"
@@ -649,7 +668,7 @@ def _read_settings() -> dict[str, Any]:
 def _profiles_public(settings: dict[str, Any]) -> list[dict[str, Any]]:
     results = []
     for item in settings.get("profiles", []):
-        profile = dict(item)
+        profile = {key: value for key, value in item.items() if key != "revision"}
         profile["has_api_key"] = bool(_get_api_key(profile["profile_id"]))
         config = model_profile_from_data(item)
         profile["direct_mode_available"] = direct_generation_size(config.provider_type, config.model) is not None
@@ -921,9 +940,7 @@ def _scene_file_version(path: Path) -> str:
 
 
 async def _preview_work(function, *args):
-    return await asyncio.get_running_loop().run_in_executor(
-        PREVIEW_EXECUTOR, copy_context().run, function, *args
-    )
+    return await asyncio.wrap_future(BACKUP_GATE.submit(PREVIEW_EXECUTOR, copy_context().run, function, *args))
 
 
 def _preview_file(request: Request, path: Path, media_type: str, cache_control: str = REVALIDATE_IMAGE):
@@ -1216,7 +1233,8 @@ def _queue_job(job, profile, worker, *args, prepare=None, reference_file=None):
         if job.get("submission_id"):
             existing = _find_generation_job_unlocked(job["job_id"])
             if existing is not None:
-                reference_file.close()
+                if reference_file is not None:
+                    reference_file.close()
                 return existing
         if reference_file is not None:
             _require_reference_slot_unlocked()
@@ -1229,16 +1247,15 @@ def _queue_job(job, profile, worker, *args, prepare=None, reference_file=None):
             prepare()
         if reference_file is not None:
             # Reference jobs already hold a slot. The executor serves text and customer-image tasks.
-            threading.Thread(
-                target=copy_context().run,
-                args=(_run_reference_job, worker, job["job_id"], args, reference_file),
+            BACKUP_GATE.start_thread(
+                copy_context().run,
+                (_run_reference_job, worker, job["job_id"], args, reference_file),
                 name=f"imprint-reference-{job['job_id'][:8]}",
-                daemon=True,
-            ).start()
+            )
         elif account:
-            GENERATION_EXECUTOR.submit(copy_context().run, _run_account_job, worker, job["job_id"], args)
+            BACKUP_GATE.submit(GENERATION_EXECUTOR, copy_context().run, _run_account_job, worker, job["job_id"], args)
         else:
-            GENERATION_EXECUTOR.submit(worker, job["job_id"], *args)
+            BACKUP_GATE.submit(GENERATION_EXECUTOR, worker, job["job_id"], *args)
     except Exception:
         _update_job(job["job_id"], status="failed", stage="failed", message="任务保存或调度失败，请重试。")
         if account:
@@ -1396,7 +1413,7 @@ def _run_generation(
         progress=2,
         message="正在根据参考图重绘完整印花。" if is_reference_generation else "正在调用图像模型。",
     )
-    prompt = body["prompt"].strip()
+    prompt = body["prompt"]
     style = body["style"]
     placement = body["placement"]
     try:
@@ -1405,6 +1422,9 @@ def _run_generation(
             with reference_file:
                 reference_image = reference_file.read()
         if reference_image is not None:
+            proof = body.get("reference_record")
+            if proof and proof["sent_sha256"] != hashlib.sha256(reference_image).hexdigest():
+                raise ValueError("冻结的参考图摘要不匹配。")
             _update_job(
                 job_id,
                 stage="generating",
@@ -1439,6 +1459,7 @@ def _run_generation(
             reference_name=reference_name,
         )
         with _print_preview_lock(artwork_id):
+            _save_generation_record(folder, body, profile)
             _save_artwork(artwork)
             _update_job(job_id, artwork_id=artwork_id)
         if _direct_artwork_is_blocked(artwork):
@@ -1478,6 +1499,22 @@ def _run_generation(
             message=_job_error(exc, api_key),
             completed_at=datetime.now().isoformat(timespec="seconds"),
         )
+
+
+def _save_generation_record(folder, body, profile):
+    confirmed = body.get("confirmed_design")
+    reference = body.get("reference_record")
+    if confirmed:
+        snapshot = confirmed["snapshot"]
+        record = {key: snapshot[key] for key in ("raw_description", "send_description", "plan", "prompt",
+                                                  "rule_version", "preset_version", "model")}
+        record.update(fingerprint=confirmed["fingerprint"], batch_count=len(snapshot["references"]))
+    else:
+        record = {"raw_description": body.get("raw_description", body["prompt"]), "send_description": body["prompt"],
+                  "prompt": body["enriched_prompt"], "plan": None, "rule_version": "legacy-direct",
+                  "preset_version": None, "model": _design_model_spec(profile, bool(reference))}
+    record.update(schema=1, reference=reference)
+    save_json(folder / "generation_record.json", record)
 
 
 def _customer_intake_state(intake_id: str, job: dict[str, Any]) -> None:
@@ -1747,7 +1784,7 @@ def _queue_case_extraction(job: dict[str, Any]) -> None:
             accounts().submit(account["id"], job, 0, _job_billing())
         JOBS[job["job_id"]] = job
         _case_extraction_state(job["intake_id"], job)
-    GENERATION_EXECUTOR.submit(copy_context().run, _run_queued_case_extraction, job, None)
+    BACKUP_GATE.submit(GENERATION_EXECUTOR, copy_context().run, _run_queued_case_extraction, job, None)
 
 
 def _customer_repair_prompt(description: str, attempt: int, validation: dict[str, Any] | None) -> str:
@@ -2140,7 +2177,8 @@ def save_models(body: dict[str, Any]):
     if not isinstance(raw_profiles, list):
         raise HTTPException(status_code=400, detail="配置列表格式无效。")
     previous = _settings()
-    previous_ids = {item["profile_id"] for item in previous.get("profiles", [])}
+    previous_profiles = {item["profile_id"]: item for item in previous.get("profiles", [])}
+    previous_ids = set(previous_profiles)
     saved_profiles = []
     seen_ids = set()
     for raw in raw_profiles:
@@ -2163,7 +2201,11 @@ def save_models(body: dict[str, Any]):
         api_key = str(raw.get("api_key", "")).strip()
         if api_key:
             _set_api_key(profile_id, api_key)
-        profile = ModelProfile(profile_id, name, base_url, model, provider_type, estimate, ceiling)
+        prior = previous_profiles.get(profile_id)
+        profile = ModelProfile(profile_id, name, base_url, model, provider_type, estimate, ceiling,
+                               revision=prior.get("revision", "") if prior else "")
+        if api_key or asdict(profile) != prior:
+            profile.revision = uuid.uuid4().hex
         saved_profiles.append(asdict(profile))
     active_profile = str(body.get("active_profile", ""))
     if active_profile not in seen_ids:
@@ -2492,7 +2534,7 @@ def retry_case_extraction(intake_id: str, body: dict[str, Any]):
         if account:
             accounts().save_job(job)
         JOBS[job["job_id"]] = job
-    GENERATION_EXECUTOR.submit(copy_context().run, _run_queued_case_extraction, job, parsed)
+    BACKUP_GATE.submit(GENERATION_EXECUTOR, copy_context().run, _run_queued_case_extraction, job, parsed)
     return _public_case_extraction(job)
 
 
@@ -2539,11 +2581,118 @@ def templates():
         ],
         "styles": STYLE_OPTIONS,
         "placements": PLACEMENT_OPTIONS,
+        "design_options": design_options(),
     }
+
+
+def _design_owner():
+    account = ACCOUNT.get()
+    return account["id"] if account else "local"
+
+
+def _reference_recipe():
+    return f"{REFERENCE_VERSION}:pillow-{Image.__version__}"
+
+
+def _design_references(value):
+    if not isinstance(value, list) or len(value) > 2000:
+        raise ValueError("参考图列表无效。")
+    items = {}
+    for entry in value:
+        if not isinstance(entry, dict):
+            raise ValueError("参考图标识无效。")
+        submission, _ = _reference_submission(str(entry.get("submission_id", "")))
+        sha = entry.get("sha256", "")
+        artwork_id = entry.get("artwork_id", "")
+        if (submission in items or not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha)
+                or not isinstance(artwork_id, str) or (artwork_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", artwork_id))):
+            raise ValueError("参考图内容摘要、作品编号或提交编号无效。")
+        items[submission] = {"sha256": sha, "artwork_id": artwork_id}
+    return items
+
+
+def _design_model_spec(profile, reference):
+    size = direct_generation_size(profile.provider_type, profile.model)
+    if size is None or reference and not supports_reference_image(profile.provider_type, profile.model):
+        raise HTTPException(422, "当前模型不支持所选的整幅直出方式。")
+    payload = build_request_payload(profile.provider_type, profile.model, "", output_size=size)
+    return {"profile_id": profile.profile_id, "model_id": profile.model,
+            "config_revision": design_digest(asdict(profile)),
+            "provider": profile.provider_type, "output_size": size,
+            "parameters": {key: value for key, value in payload.items() if key not in {"prompt", "messages"}},
+            "prompt_field": "messages" if "messages" in payload else "prompt",
+            "references_per_request": int(reference)}
+
+
+def _design_preview(body):
+    try:
+        references = _design_references(body.get("references", []))
+        profile = _profile(str(body.get("profile_id", "")))
+        compiled = compile_plan(body.get("prompt", ""), body.get("send_description"), body.get("design_plan"),
+                                reference=bool(references), model=profile.model)
+        snapshot = {key: compiled[key] for key in ("raw_description", "send_description", "plan", "prompt",
+                                                    "rule_version", "preset_version")}
+        snapshot.update(model=_design_model_spec(profile, bool(references)),
+                        references=references, reference_order=list(references),
+                        reference_recipe=_reference_recipe() if references else None)
+        return {**compiled, "snapshot": snapshot, "fingerprint": design_digest(snapshot)}
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _design_confirmation_path(confirmation_id):
+    if not isinstance(confirmation_id, str) or not re.fullmatch(r"[a-f0-9]{32}", confirmation_id):
+        raise HTTPException(409, detail={"code": "design_changed", "message": "请重新确认设计方案。"})
+    return _scoped(USER_DIR) / "design_confirmations" / f"{confirmation_id}.json"
+
+
+def _design_changed():
+    return HTTPException(409, detail={"code": "design_changed", "message": "方案、模型或参考图已变化，请重新确认。"})
+
+
+@app.post("/api/design-confirmations")
+def confirm_design(body: dict[str, Any]):
+    result = _design_preview(body)
+    if not result["can_generate"]:
+        raise HTTPException(422, "提示词超出模型字符上限，请先修改发送描述。")
+    if result["fingerprint"] != body.get("fingerprint"):
+        raise _design_changed()
+    confirmation_id = uuid.uuid4().hex
+    save_json(_design_confirmation_path(confirmation_id),
+              {"owner": _design_owner(), "fingerprint": result["fingerprint"], "snapshot": result["snapshot"]})
+    return {"confirmation_id": confirmation_id, "fingerprint": result["fingerprint"]}
+
+
+def _confirmed_design(confirmation_id, profile, submission_id, reference, reference_id, retry_of=""):
+    record = load_json(_design_confirmation_path(confirmation_id), {})
+    if not isinstance(record, dict) or record.get("owner") != _design_owner():
+        raise _design_changed()
+    snapshot = record.get("snapshot", {})
+    if (design_digest(snapshot) != record.get("fingerprint") or snapshot.get("rule_version") != DESIGN_RULE_VERSION
+            or snapshot.get("preset_version") != DESIGN_PRESETS["version"]
+            or snapshot.get("model") != _design_model_spec(profile, reference)):
+        raise _design_changed()
+    refs = snapshot["references"]
+    item_id = submission_id
+    if reference and retry_of and item_id not in refs:
+        _, previous_job = _reference_submission(retry_of)
+        with JOBS_LOCK:
+            previous = _find_generation_job_unlocked(previous_job)
+        if (not previous or previous.get("status") != "failed"
+                or previous.get("design_confirmation") != confirmation_id):
+            raise _design_changed()
+        item_id = previous.get("design_reference_id")
+    if (bool(refs) != reference or (reference and (item_id not in refs
+            or refs[item_id]["artwork_id"] != reference_id
+            or snapshot["reference_recipe"] != _reference_recipe()))):
+        raise _design_changed()
+    return record, item_id
 
 
 @app.post("/api/prompt-preview")
 def prompt_preview(body: dict[str, Any]):
+    if "design_plan" in body:
+        return _design_preview(body)
     prompt = str(body.get("prompt", "")).strip()
     style = body.get("style")
     placement = body.get("placement")
@@ -2602,8 +2751,13 @@ def get_draft():
 def save_draft(body: dict[str, Any]):
     allowed_styles = set(STYLE_OPTIONS)
     allowed_placements = set(PLACEMENT_OPTIONS)
+    prompt = body.get("prompt", "")
+    design_drafts = body.get("design_drafts", {})
+    if (not isinstance(prompt, str) or len(prompt) > 8000 or not isinstance(design_drafts, dict)
+            or len(json.dumps(design_drafts, ensure_ascii=False)) > 45000):
+        raise HTTPException(422, "草稿超过大小限制，原文未截断。")
     value = {
-        "prompt": str(body.get("prompt", ""))[:8000],
+        "prompt": prompt,
         "style": body.get("style") if body.get("style") in allowed_styles else STYLE_OPTIONS[0],
         "placement": body.get("placement") if body.get("placement") in allowed_placements else PLACEMENT_OPTIONS[0],
         "artwork_id": str(body.get("artwork_id", ""))[:100],
@@ -2614,7 +2768,12 @@ def save_draft(body: dict[str, Any]):
                 _load_artwork(value["artwork_id"])
             except HTTPException:
                 value["artwork_id"] = ""
-        save_json(_scoped(USER_DIR) / "current_draft.json", value)
+        path = _scoped(USER_DIR) / "current_draft.json"
+        if "design_drafts" not in body:
+            design_drafts = load_json(path, {}).get("design_drafts", {})
+        if design_drafts:
+            value["design_drafts"] = design_drafts
+        save_json(path, value)
     return value
 
 
@@ -2650,7 +2809,26 @@ def next_export_product_id():
 
 @app.get("/api/artworks/{artwork_id}")
 def get_artwork(artwork_id: str):
-    return _public_artwork(_load_artwork(artwork_id))
+    artwork = _load_artwork(artwork_id)
+    result = _public_artwork(artwork)
+    record = _read_generation_record(artwork_id)
+    plan = record.get("plan") if record else None
+    if isinstance(plan, dict):
+        result["design_shell"] = plan.get("shell")
+    return result
+
+
+def _read_generation_record(artwork_id):
+    path = _artwork_folder(artwork_id) / "generation_record.json"
+    record = None if path.is_symlink() else load_json(path, None)
+    return record if isinstance(record, dict) else None
+
+
+@app.get("/api/artworks/{artwork_id}/generation-record")
+def artwork_generation_record(artwork_id: str):
+    artwork = _load_artwork(artwork_id)
+    return {"record": _read_generation_record(artwork_id),
+            "artwork_id": artwork.artwork_id, "has_reference": bool(artwork.reference_name)}
 
 
 @app.get("/api/artworks/{artwork_id}/image")
@@ -2687,6 +2865,20 @@ def _reference_image_path(artwork: Artwork) -> Path:
     if not artwork.reference_name or path.is_symlink() or not path.is_file():
         raise HTTPException(status_code=404, detail="作品的参考图不存在。")
     return path
+
+
+def _file_sha256(stream):
+    stream.seek(0)
+    sha = hashlib.file_digest(stream, "sha256").hexdigest()
+    stream.seek(0)
+    return sha
+
+
+@app.get("/api/artworks/{artwork_id}/reference-identity")
+def artwork_reference_identity(artwork_id: str):
+    artwork = _load_artwork(artwork_id)
+    with _reference_image_path(artwork).open("rb") as source:
+        return {"sha256": _file_sha256(source), "artwork_id": artwork_id}
 
 
 @app.get("/api/artworks/{artwork_id}/reference.png")
@@ -2803,10 +2995,11 @@ def create_generation(body: dict[str, Any]):
 @app.post("/api/generations/reference")
 def create_reference_generation(
     file: UploadFile = File(...), prompt: str = Form(""), profile_id: str = Form(...),
-    style: str = Form(...), placement: str = Form(...), submission_id: str = Form(""),
+    style: str = Form(""), placement: str = Form(""), submission_id: str = Form(""),
+    confirmation_id: str = Form(""), retry_of: str = Form(""),
 ):
     body = {"prompt": prompt, "profile_id": profile_id, "style": style, "placement": placement,
-            "submission_id": submission_id}
+            "submission_id": submission_id, "confirmation_id": confirmation_id, "retry_of": retry_of}
     return _submit_generation(body, upload=file)
 
 
@@ -2860,25 +3053,32 @@ def _generation_receipt(job: dict[str, Any]) -> dict[str, Any]:
     receipt = {"job_id": job["job_id"], "status": job["status"]}
     if job.get("reference_name"):
         receipt["reference_name"] = job["reference_name"]
-        receipt["submission_id"] = job.get("submission_id", "")
+    if job.get("submission_id"):
+        receipt["submission_id"] = job["submission_id"]
     return receipt
 
 
 def _submit_generation(body: dict[str, Any], *, upload: UploadFile | None = None, reference_id: str = ""):
     prompt = str(body.get("prompt", "")).strip()
     reference = upload is not None or bool(reference_id)
-    submission_id = str(body.get("submission_id") or "").strip() if reference else ""
+    confirmation_id = body.get("confirmation_id")
+    if "design_plan" in body and not confirmation_id:
+        raise _design_changed()
+    submission_id = str(body.get("submission_id") or "").strip() if reference or confirmation_id else ""
+    if confirmation_id and not submission_id:
+        raise HTTPException(400, "已确认的任务需要提交编号。")
     if submission_id:
         submission_id, job_id = _reference_submission(submission_id)
     else:
         job_id = uuid.uuid4().hex
-    if reference:
+    if reference or submission_id:
         with JOBS_LOCK:
             existing = _find_generation_job_unlocked(job_id) if submission_id else None
             if existing is not None:
                 return _generation_receipt(existing)
-            _require_reference_slot_unlocked()
-    if not prompt and not reference:
+            if reference:
+                _require_reference_slot_unlocked()
+    if not prompt and not reference and not confirmation_id:
         raise HTTPException(status_code=400, detail="请填写图案提示词。")
     profile_id = str(body.get("profile_id", ""))
     profile = _profile(profile_id)
@@ -2890,15 +3090,23 @@ def _submit_generation(body: dict[str, Any], *, upload: UploadFile | None = None
     api_key = _get_api_key(profile.profile_id)
     if not api_key:
         raise HTTPException(status_code=400, detail="此模型配置尚未保存 API Key。")
-    style = body.get("style")
-    placement = body.get("placement")
-    if style not in STYLE_OPTIONS or placement not in PLACEMENT_OPTIONS:
-        raise HTTPException(status_code=400, detail="绘画方式或构图区域不受支持。")
-    clean_body = {
-        "prompt": prompt, "style": style, "placement": placement,
-        "enriched_prompt": _direct_prompt(prompt, style, placement, profile.model, reference=reference),
-        "output_size": output_size,
-    }
+    if confirmation_id:
+        record, design_reference_id = _confirmed_design(
+            confirmation_id, profile, submission_id, reference, reference_id, str(body.get("retry_of") or ""))
+        snapshot = record["snapshot"]
+        prompt = snapshot["raw_description"]
+        style = snapshot["plan"]["style"] or ("随参考图" if reference else "自定义")
+        placement = "满版" if snapshot["plan"]["placement"] == "full" else "局部构图"
+        enriched_prompt = snapshot["prompt"]
+    else:
+        record = None
+        style = body.get("style")
+        placement = body.get("placement")
+        if style not in STYLE_OPTIONS or placement not in PLACEMENT_OPTIONS:
+            raise HTTPException(status_code=400, detail="绘画方式或构图区域不受支持。")
+        enriched_prompt = _direct_prompt(prompt, style, placement, profile.model, reference=reference)
+    clean_body = {"prompt": prompt, "style": style, "placement": placement, "raw_description": str(body.get("prompt", "")),
+                  "enriched_prompt": enriched_prompt, "output_size": output_size, "confirmed_design": record}
     reference_path = None
     reference_name = ""
     if upload is not None:
@@ -2922,29 +3130,62 @@ def _submit_generation(body: dict[str, Any], *, upload: UploadFile | None = None
     }
     if reference:
         job.update(reference_name=reference_name, job_type="reference_image")
-        if submission_id:
-            job["submission_id"] = submission_id
+        if record:
+            job.update(design_confirmation=confirmation_id, design_reference_id=design_reference_id)
+    if submission_id:
+        job["submission_id"] = submission_id
     args = (clean_body, profile, api_key)
-    if reference:
-        reference_file = tempfile.TemporaryFile()
-        try:
+    reference_file = tempfile.TemporaryFile() if reference else None
+    try:
+        if reference_file is not None:
             if upload is not None:
+                upload.file.seek(0, io.SEEK_END)
+                if upload.file.tell() > CUSTOMER_IMAGE_MAX_BYTES:
+                    raise HTTPException(413, "参考图文件超过 20 MB 上限。")
+                upload.file.seek(0)
+                source_sha = _file_sha256(upload.file)
+                if record and source_sha != snapshot["references"][design_reference_id]["sha256"]:
+                    raise _design_changed()
                 _write_reference_png(upload, reference_file)
             else:
                 try:
                     with reference_path.open("rb") as source:
+                        source_sha = _file_sha256(source)
+                        if record and source_sha != snapshot["references"][design_reference_id]["sha256"]:
+                            raise _design_changed()
                         shutil.copyfileobj(source, reference_file)
                 except FileNotFoundError as exc:
-                    raise HTTPException(status_code=404, detail="作品的参考图不存在。") from exc
+                    raise HTTPException(404, "作品的参考图不存在。") from exc
+            sent_sha = _file_sha256(reference_file)
+            with Image.open(reference_file) as sent_image:
+                dimensions = list(sent_image.size)
+            proof = {"submission_id": submission_id, "name": reference_name, "source_sha256": source_sha,
+                     "source_artwork_id": reference_id or None, "sent_sha256": sent_sha, "sent_size": dimensions,
+                     "recipe": _reference_recipe()}
+            original_sha = source_sha if upload is not None else None
+            if reference_id:
+                prior = _read_generation_record(reference_id)
+                prior_proof = prior.get("reference") if isinstance(prior, dict) else None
+                if isinstance(prior_proof, dict) and prior_proof.get("sent_sha256") == source_sha:
+                    original_sha = prior_proof.get("original_upload_sha256")
+            proof["original_upload_sha256"] = original_sha
+            if record:
+                proof.update(confirmed_item_id=design_reference_id, request_fingerprint=design_digest({
+                    "confirmation": record["fingerprint"], "item": design_reference_id,
+                    "submission": submission_id, "source": source_sha, "sent": sent_sha,
+                }))
+            clean_body["reference_record"] = proof
             reference_file.seek(0)
+        with SETTINGS_LOCK:
+            if record and _profile(profile_id) != profile:
+                raise _design_changed()
             existing = _queue_job(job, profile, _run_generation, *args, reference_file=reference_file)
-            if existing is not None:
-                return _generation_receipt(existing)
-        except BaseException:
+        if existing is not None:
+            return _generation_receipt(existing)
+    except BaseException:
+        if reference_file is not None:
             reference_file.close()
-            raise
-    else:
-        _queue_job(job, profile, _run_generation, *args)
+        raise
     return _generation_receipt({**job, "status": "queued"})
 
 
@@ -3089,6 +3330,7 @@ def _create_delivery(artwork: Artwork, product_id_value: str) -> Path:
             scene_entries.append({"index": index, "name": SCENE_NAMES[index - 1], "calibration": calibrations[index - 1]})
         settings = _settings()
         profile_data = next((item for item in settings.get("profiles", []) if item["profile_id"] == artwork.profile_id), {})
+        profile_data = {key: value for key, value in profile_data.items() if key != "revision"}
         repair_model_data = settings.get("repair_profile", {}) if artwork.source_type == "customer_upload" else {}
         if _job_billing() == "shared":
             profile_data = {key: value for key, value in profile_data.items() if key in {"profile_id", "name", "model", "provider_type"}}
@@ -3233,13 +3475,15 @@ if __name__ == "__main__":
             password = getpass.getpass("管理员密码（12 至 128 个字符）：")
             if password != getpass.getpass("再次输入密码："):
                 parser.exit(1, "两次密码不一致。\n")
-            accounts().initialize(recover=False)
-            accounts().bootstrap(args.create_admin, password)
+            with BACKUP_GATE.operation():
+                accounts().initialize(recover=False)
+                accounts().bootstrap(args.create_admin, password)
             print("管理员账号已创建。")
         elif args.revoke_login_links:
             if not accounts().path.is_file():
                 parser.exit(1, "找不到账号数据库。\n")
-            accounts().revoke_login_links()
+            with BACKUP_GATE.operation():
+                accounts().revoke_login_links()
             print("已撤销登录会话、邀请和密码重置链接。")
         else:
             _open_web_workbench()

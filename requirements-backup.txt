@@ -1,0 +1,2 @@
+portalocker>=4.5,<5; sys_platform != "win32"
+portalocker[win32]>=4.5,<5; sys_platform == "win32"

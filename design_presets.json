@@ -1,0 +1,75 @@
+{
+  "version": "pod-presets-1",
+  "presets": {
+    "dark": {
+      "label": "暗黑潮流",
+      "subject": "强调剪影与材质",
+      "layout": "badge",
+      "background": "深色纹理",
+      "palette": {
+        "primary": "#1D2028",
+        "secondary": "#674D52",
+        "accent": "#D5A85D"
+      },
+      "density": "中等，装饰环绕",
+      "texture": "硬边、局部金属质感",
+      "text": "短标题可选，与主体对齐"
+    },
+    "manga": {
+      "label": "漫画拼贴",
+      "subject": "主角突出，分格引导",
+      "layout": "comic",
+      "background": "黑白分格和局部网点",
+      "palette": {
+        "primary": "#18191D",
+        "secondary": "#EEECEA",
+        "accent": "#CE473B"
+      },
+      "density": "中等，辅格承接动作",
+      "texture": "粗外线、细内线",
+      "text": "气泡和拟声字可选"
+    },
+    "illustration": {
+      "label": "潮流商业插画",
+      "subject": "完整剪影和前后层次",
+      "layout": "lower",
+      "background": "连续色块与局部纹理",
+      "palette": {
+        "primary": "#176B67",
+        "secondary": "#353B64",
+        "accent": "#F0A95C"
+      },
+      "density": "中等，集中在焦点",
+      "texture": "清楚轮廓、分区纹理",
+      "text": "文字可选，留出主体轮廓"
+    },
+    "retro": {
+      "label": "复古海报",
+      "subject": "主题插画与标题分层",
+      "layout": "lower",
+      "background": "大色块、浅底纸纹理",
+      "palette": {
+        "primary": "#D9788A",
+        "secondary": "#287C78",
+        "accent": "#F2CF9B"
+      },
+      "density": "中低，装饰引导阅读",
+      "texture": "丝网印刷颗粒",
+      "text": "标题与辅助字层级清楚"
+    },
+    "duo": {
+      "label": "双色强视觉",
+      "subject": "大轮廓和强对比",
+      "layout": "lower",
+      "background": "两色之一作为整幅底色",
+      "palette": {
+        "primary": "#181A1E",
+        "secondary": "#F9D43B",
+        "accent": "#F9D43B"
+      },
+      "density": "低，保留大色块",
+      "texture": "干净的硬边",
+      "text": "可选短字，与主图同一重心"
+    }
+  }
+}

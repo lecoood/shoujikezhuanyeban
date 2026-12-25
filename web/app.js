@@ -24,6 +24,8 @@ const state = {
   jobTimer: null,
   pollingJobs: false,
   draftTimer: null,
+  designDrafts: {},
+  designReview: null,
   transformTimer: null,
   convertingArtworkId: null,
   deletingArtworkIds: new Set(),
@@ -303,6 +305,7 @@ async function retryCaseExtraction() {
 }
 async function effectivePrompt() {
   const pendingOptions = state.referenceImages.find(scheduledReference)?.options;
+  if (pendingOptions?.approved_prompt) return pendingOptions.approved_prompt;
   const selectedModel = state.profiles.find((profile) => profile.profile_id === $("profile").value);
   const settings = pendingOptions || {
     prompt: $("prompt").value.trim(),
@@ -323,6 +326,10 @@ async function effectivePrompt() {
 }
 
 async function previewPrompt() {
+  if (!state.runningReferenceQueue && state.referenceImages.some((item) => item.status === "unreceived")) {
+    return openDesignPlan(referenceDesignSelection());
+  }
+  if (!state.referenceImages.some(scheduledReference)) return openDesignPlan(referenceDesignSelection());
   try {
     $("prompt-full").textContent = await effectivePrompt();
     $("prompt-dialog").showModal();
@@ -342,6 +349,7 @@ async function saveDraft() {
           style: $("style").value,
           placement: $("placement").value,
           artwork_id: state.selectedArtwork?.artwork_id || "",
+          design_drafts: state.designDrafts,
         }),
       });
     } catch (error) {
@@ -384,6 +392,17 @@ function referenceSubmissionId() {
 
 const referenceQueueOwner = referenceSubmissionId();
 const scheduledReference = (reference) => ["waiting", "uploading", "unknown"].includes(reference.status);
+const needsDesignConfirmation = (reference) => ["ready", "unreceived"].includes(reference.status);
+
+function referenceDesignSelection() {
+  const first = state.referenceImages.find((item) => item.status === "unreceived");
+  const confirmation = first?.options?.confirmation_id;
+  if (confirmation) {
+    return state.referenceImages.filter((item) => item.options?.confirmation_id === confirmation &&
+      ["unreceived", "waiting"].includes(item.status));
+  }
+  return state.referenceImages.filter(needsDesignConfirmation);
+}
 const referenceScope = () => state.referenceQueueScope;
 const referenceAccountHeaders = () => ({ "X-Imprint-Reference-Account": referenceScope() });
 
@@ -503,17 +522,18 @@ function renderReferenceImages() {
 
 function renderReferenceControls() {
   const references = state.referenceImages;
-  const hasUsableImage = references.some((reference) => reference.status === "ready" && Boolean(reference.url));
-  const ready = references.filter((reference) => reference.status === "ready").length;
+  const hasUsableImage = references.some((reference) => needsDesignConfirmation(reference) && Boolean(reference.url));
+  const ready = references.filter(needsDesignConfirmation).length;
+  const reapproval = references.some((reference) => reference.status === "unreceived");
   const scheduled = references.some(scheduledReference);
   const editing = state.editingReferenceQueue;
   $("clear-references").classList.toggle("hidden", !references.length);
   $("choose-reference").disabled = !state.referenceQueueReady || editing;
   $("clear-references").disabled = editing;
   $("style").disabled = hasUsableImage;
-  $("style").title = hasUsableImage ? "绘画风格默认随参考图，需要调整时可在补充描述中注明。" : "";
-  $("generate").textContent = state.runningReferenceQueue ? "暂停补交" : scheduled ? "继续提交"
-    : ready ? `批量生成（${ready} 张）` : "✦　生成印花图案";
+  $("style").title = hasUsableImage ? "默认随参考图，可在设计方案中指定其他风格。" : "";
+  $("generate").textContent = state.runningReferenceQueue ? "暂停补交" : reapproval ? "重新确认待提交图片"
+    : scheduled ? "继续提交" : ready ? `设计方案（${ready} 张）` : "✦　设计方案并生成";
   $("generate").disabled = editing || state.submittingGeneration || retrievalOnly();
 }
 
@@ -1430,14 +1450,14 @@ function startGenerationPolling() {
   state.jobTimer = window.setInterval(pollGenerationJobs, 1200);
 }
 
-function generationOptions(reference) {
+function generationOptions(reference, allowPlan = false) {
   const body = {
     prompt: $("prompt").value.trim(),
     profile_id: $("profile").value,
     style: $("style").value,
     placement: $("placement").value,
   };
-  if (!body.prompt && !reference) {
+  if (!body.prompt && !reference && !allowPlan) {
     setMessage("design-message", "请填写图案描述或添加参考图。", "error");
     $("prompt").focus();
     return null;
@@ -1496,11 +1516,16 @@ async function uploadReferenceImage(reference) {
   if (reference.file) {
     const formData = new FormData();
     formData.append("file", reference.file, reference.name);
-    Object.entries(body).forEach(([key, value]) => formData.append(key, value));
+    for (const key of ["profile_id", "prompt", "style", "placement", "submission_id", "confirmation_id", "retry_of"]) {
+      if (body[key] !== undefined) formData.append(key, body[key]);
+    }
     return api("/api/generations/reference", { ...request, body: formData });
   }
-  body.reference_artwork_id = reference.artworkId;
-  return api("/api/generations", { ...request, body: JSON.stringify(body) });
+  const { profile_id, prompt, style, placement, submission_id, confirmation_id, retry_of } = body;
+  return api("/api/generations", { ...request, body: JSON.stringify({
+    profile_id, prompt, style, placement, submission_id, confirmation_id, retry_of,
+    reference_artwork_id: reference.artworkId,
+  }) });
 }
 
 function referenceSlotStatus() {
@@ -1572,6 +1597,11 @@ async function dispatchClaimedReference(reference, checkedCapacity) {
     if (!job?.job_id) throw new Error("缺少任务编号。");
     await settleReferenceReceipt(reference, job);
   } catch (error) {
+    if (error.status === 409 && error.detail?.code === "design_changed") {
+      await updateClaimedReference({ ...reference, status: "unreceived", message: error.message });
+      stopReferenceQueue("方案或参考图已变化，待提交图片已保留。请重新确认。");
+      return;
+    }
     if (error.status === 409 && error.detail?.code === "reference_slots_full") {
       await updateClaimedReference({ ...reference, status: "waiting", message: "" });
       referenceQueueMessage("生图槽位已满，有空位后自动补交。");
@@ -1672,19 +1702,21 @@ function continueReferenceQueue() {
   scheduleReferencePump();
 }
 
-async function submitReferenceBatch(references) {
-  if (!references.length || !state.referenceQueueReady || state.editingReferenceQueue || retrievalOnly()) return;
-  const body = generationOptions(true);
-  if (!body) return;
+async function submitReferenceBatch(references, body, replaceConfirmation) {
+  if (!references.length || !state.referenceQueueReady || state.editingReferenceQueue || retrievalOnly()) return false;
   state.editingReferenceQueue = true;
   renderReferenceControls();
   try {
-    await referenceQueue.schedule(referenceScope(), references.map((reference) => reference.submissionId), body);
+    await referenceQueue.schedule(referenceScope(), references.map((reference) => reference.submissionId),
+      body, replaceConfirmation);
     await loadReferenceQueue();
+    delete state.designDrafts.reference;
     saveDraft();
     continueReferenceQueue();
+    return true;
   } catch (error) {
     referenceQueueMessage(`启动批量生成失败。${error.message}`);
+    return false;
   } finally {
     state.editingReferenceQueue = false;
     renderReferenceProgress();
@@ -1716,11 +1748,12 @@ async function retryReference(reference) {
 async function createGeneration() {
   if ($("generate").disabled || retrievalOnly()) return;
   if (state.runningReferenceQueue) return stopReferenceQueue("补交已暂停，已接收的任务继续运行。");
+  if (state.referenceImages.some((item) => item.status === "unreceived")) return openDesignPlan(referenceDesignSelection());
   if (state.referenceImages.some(scheduledReference)) return continueReferenceQueue();
-  const ready = state.referenceImages.filter((reference) => reference.status === "ready");
-  if (ready.length) return submitReferenceBatch(ready);
-  const body = generationOptions(false);
-  if (!body) return;
+  return openDesignPlan(referenceDesignSelection());
+}
+
+async function enqueueTextDesign(body) {
   state.submittingGeneration = true;
   $("generate").disabled = true;
   setMessage("design-message", "图片生成可能需要一段时间，完成后可在作品列表查看。");
@@ -1747,6 +1780,260 @@ async function createGeneration() {
     renderReferenceImages();
   }
 }
+
+
+const planDialog = $("design-plan-dialog");
+const planFields = [...planDialog.querySelectorAll("[data-plan]")];
+const colorRoles = { primary: "主色", secondary: "辅助色", accent: "点缀色" };
+
+function designSelect(field, values) {
+  planDialog.querySelector(`[data-plan="${field}"]`).replaceChildren(
+    ...Object.entries(values).map(([id, label]) => new Option(label, id))
+  );
+}
+
+function renderDesignFields() {
+  const review = state.designReview;
+  const settings = state.template.design_options;
+  const edits = review.edits;
+  const preset = edits.preset || (review.references.length ? "reference" : "custom");
+  const defaults = settings.presets[preset] || {};
+  const values = {
+    preset, style: defaults.label || (review.references.length ? "" : $("style").value),
+    layout: "lower", placement: $("placement").value === "局部构图" ? "local" : "full",
+    size: "standard", source: "unspecified", purpose: "preserve", shell: "auto",
+    ...defaults, ...edits,
+  };
+  for (const input of planFields) {
+    const name = input.dataset.plan;
+    if (input.type === "checkbox") input.checked = Boolean(values[name]);
+    else input.value = name === "style" && preset === "reference" ? "" : values[name] || "";
+  }
+  $("design-style").disabled = preset === "reference";
+  $("design-reference-fields").classList.toggle("hidden", !review.references.length);
+  for (const role of Object.keys(colorRoles)) {
+    const value = edits.palette?.[role];
+    $(`design-color-${role}`).value = value?.color ?? defaults.palette?.[role] ?? "";
+    $(`design-lock-${role}`).checked = Boolean(value?.locked);
+    $(`design-suggestion-${role}`).replaceChildren();
+  }
+}
+
+function invalidateDesignPreview() {
+  const review = state.designReview;
+  if (!review) return;
+  review.revision += 1;
+  review.preview = null;
+  $("accept-design-plan").disabled = true;
+  $("design-compiled-prompt").textContent = "";
+  $("design-plan-budget").textContent = "设置已变更，请更新提示词。";
+}
+
+function readDesignRequest(review) {
+  const design_plan = { ...(review.edits.original_palette ? { original_palette: review.edits.original_palette } : {}) };
+  for (const input of planFields) {
+    if (!review.references.length && ["source", "purpose"].includes(input.dataset.plan)) continue;
+    design_plan[input.dataset.plan] = input.type === "checkbox" ? input.checked : input.value;
+  }
+  design_plan.palette = Object.fromEntries(Object.keys(colorRoles).map((role) => [
+    role, { color: $(`design-color-${role}`).value.trim(), locked: $(`design-lock-${role}`).checked },
+  ]));
+  return { prompt: review.raw, send_description: $("design-send").value, profile_id: review.profileId,
+    design_plan, references: review.items || [] };
+}
+
+function renderColorSuggestions(result) {
+  for (const role of Object.keys(colorRoles)) {
+    const row = $(`design-suggestion-${role}`);
+    row.replaceChildren();
+    const original = result.plan.original_palette[role];
+    const swatch = document.createElement("span");
+    swatch.className = "design-palette-origin";
+    if (original) {
+      const chip = document.createElement("i");
+      chip.style.backgroundColor = original;
+      swatch.append(chip);
+    }
+    swatch.append(`原色 ${original || "自动"}`);
+    row.append(swatch);
+    const proposed = result.suggestions[role];
+    if (!proposed) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "text-button";
+    button.textContent = `应用 ${proposed}`;
+    button.addEventListener("click", () => {
+      const review = state.designReview;
+      if (!review || review.preview !== result || $(`design-lock-${role}`).checked) return;
+      review.edits.original_palette ||= { ...result.plan.original_palette };
+      const input = $(`design-color-${role}`);
+      input.value = proposed;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      refreshDesignPlan();
+    });
+    row.append(button);
+  }
+}
+
+async function refreshDesignPlan() {
+  const review = state.designReview;
+  if (!review || review.preparing || review.submitting) return;
+  invalidateDesignPreview();
+  const revision = review.revision;
+  const request = readDesignRequest(review);
+  setMessage("design-plan-message", "正在编译提示词…");
+  try {
+    const preview = await api("/api/prompt-preview", { method: "POST", body: JSON.stringify(request) });
+    if (state.designReview !== review || review.revision !== revision) return;
+    review.preview = preview;
+    review.request = request;
+    $("design-compiled-prompt").textContent = preview.prompt;
+    $("design-plan-budget").textContent = preview.max_chars === null
+      ? `${preview.prompt_chars} 字符` : `${preview.prompt_chars} / ${preview.max_chars} 字符`;
+    renderColorSuggestions(preview);
+    const note = request.design_plan.text !== preview.plan.text ? "文字要求以你的发送描述为准。" : "";
+    setMessage("design-plan-message", preview.can_generate ? note : "提示词过长，请调整本次发送描述后更新。", preview.can_generate ? "info" : "error");
+    $("accept-design-plan").disabled = !preview.can_generate;
+  } catch (error) {
+    if (state.designReview === review && review.revision === revision) setMessage("design-plan-message", error.message, "error");
+  }
+}
+
+async function prepareDesignReferences(review) {
+  const items = [];
+  let worker;
+  try {
+    for (const reference of review.references) {
+      if (state.designReview !== review) return [];
+      setMessage("design-plan-message", `正在核对参考图内容 ${items.length + 1}/${review.references.length}…`);
+      let sha256;
+      if (reference.file) {
+        worker ||= new Worker("/static/reference_digest_worker.js?v=pod-design-1");
+        sha256 = await new Promise((resolve, reject) => {
+          review.cancelHash = () => reject(new Error("参考图校验已取消。"));
+          worker.onmessage = ({ data }) => data.sha256 ? resolve(data.sha256) : reject(new Error(data.error));
+          worker.onerror = () => reject(new Error("参考图校验组件无法启动。"));
+          worker.postMessage({ file: reference.file });
+        });
+      } else {
+        const source = await api(`/api/artworks/${encodeURIComponent(reference.artworkId)}/reference-identity`,
+          { cache: "no-store", signal: AbortSignal.timeout(15000) });
+        sha256 = source.sha256;
+      }
+      items.push({ submission_id: reference.submissionId, sha256, artwork_id: reference.artworkId || "" });
+    }
+  } finally {
+    worker?.terminate();
+    review.cancelHash = null;
+  }
+  return items;
+}
+
+async function openDesignPlan(references) {
+  if (planDialog.open || state.submittingGeneration || retrievalOnly() || !state.template?.design_options) return;
+  const config = generationOptions(Boolean(references.length), true);
+  if (!config) return;
+  const settings = state.template.design_options;
+  const mode = references.length ? "reference" : "text";
+  const previous = references.find((item) => item.status === "unreceived")?.options;
+  const draft = previous?.confirmed_plan
+    ? { edits: previous.confirmed_plan, raw: previous.prompt, send: previous.send_description }
+    : state.designDrafts[mode] || {};
+  const raw = previous?.prompt ?? $("prompt").value;
+  const review = { mode, references, profileId: config.profile_id, raw, edits: { ...(draft.edits || {}) }, revision: 0,
+    preparing: Boolean(references.length), replaceConfirmation: previous?.confirmation_id || "" };
+  state.designReview = review;
+  const styles = Object.fromEntries(Object.entries(settings.presets).map(([key, value]) => [key, value.label]));
+  designSelect("preset", { ...(references.length ? { reference: "随参考图" } : {}), custom: "自定义", ...styles });
+  for (const [field, key] of Object.entries({ layout: "layouts", size: "sizes", source: "sources",
+    purpose: "purposes", shell: "shells" })) designSelect(field, settings[key]);
+  $("design-palette-fields").innerHTML = Object.entries(colorRoles).map(([role, label]) => `
+    <div class="design-palette-row"><label>${label}<input id="design-color-${role}" type="text"
+      data-color="${role}" placeholder="#RRGGBB" maxlength="7"></label>
+      <label><input id="design-lock-${role}" type="checkbox" data-color="${role}">锁定</label>
+      <span id="design-suggestion-${role}"></span></div>`).join("");
+  renderDesignFields();
+  $("design-original").value = raw;
+  $("design-send").value = draft.raw === raw ? draft.send ?? raw : raw;
+  $("design-plan-context").textContent = references.length ? `${references.length} 张参考图 · 每张独立生成` : "文字生图";
+  planDialog.showModal();
+  invalidateDesignPreview();
+  try {
+    review.items = await prepareDesignReferences(review);
+    if (state.designReview !== review) return;
+    review.preparing = false;
+    await refreshDesignPlan();
+  } catch (error) {
+    if (state.designReview === review) setMessage("design-plan-message", error.message, "error");
+  }
+}
+
+function saveDesignDraft() {
+  const review = state.designReview;
+  if (!review) return;
+  state.designDrafts[review.mode] = { edits: review.edits, raw: review.raw, send: $("design-send").value };
+  saveDraft();
+}
+
+planDialog.addEventListener("input", (event) => {
+  const review = state.designReview;
+  const input = event.target;
+  if (!review || review.submitting) return;
+  const field = input.dataset.plan;
+  const color = input.dataset.color;
+  if (field) {
+    review.edits[field] = input.type === "checkbox" ? input.checked : input.value;
+    if (field === "preset") renderDesignFields();
+  } else if (color) {
+    review.edits.palette = { ...review.edits.palette, [color]: {
+      color: $(`design-color-${color}`).value.trim(), locked: $(`design-lock-${color}`).checked,
+    } };
+    $(`design-suggestion-${color}`).replaceChildren();
+  } else if (input !== $("design-send")) return;
+  invalidateDesignPreview();
+  saveDesignDraft();
+});
+
+$("close-design-plan").addEventListener("click", () => {
+  if (!state.designReview?.submitting) planDialog.close();
+});
+planDialog.addEventListener("cancel", (event) => {
+  if (state.designReview?.submitting) event.preventDefault();
+});
+planDialog.addEventListener("close", () => {
+  state.designReview?.cancelHash?.();
+  state.designReview = null;
+});
+$("refresh-design-plan").addEventListener("click", refreshDesignPlan);
+$("accept-design-plan").addEventListener("click", async () => {
+  const review = state.designReview;
+  if (!review?.preview?.can_generate || review.submitting || review.preparing) return;
+  review.submitting = true;
+  $("accept-design-plan").disabled = true;
+  const controls = [...planDialog.querySelectorAll("input,select,textarea")].filter((input) => !input.disabled);
+  controls.forEach((input) => { input.disabled = true; });
+  try {
+    const result = await api("/api/design-confirmations", { method: "POST",
+      body: JSON.stringify({ ...review.request, fingerprint: review.preview.fingerprint }) });
+    saveDesignDraft();
+    const options = { profile_id: review.profileId, confirmation_id: result.confirmation_id,
+      prompt: review.raw, approved_prompt: review.preview.prompt, confirmed_plan: review.preview.plan,
+      send_description: review.preview.send_description };
+    if (review.references.length) {
+      if (await submitReferenceBatch(review.references, options, review.replaceConfirmation)) planDialog.close();
+      else setMessage("design-plan-message", "参考图未进入队列，请关闭后刷新列表并重试。", "error");
+    } else {
+      planDialog.close();
+      await enqueueTextDesign({ ...options, submission_id: referenceSubmissionId() });
+    }
+  } catch (error) {
+    invalidateDesignPreview();
+    setMessage("design-plan-message", error.message, "error");
+  } finally {
+    review.submitting = false;
+    controls.forEach((input) => { input.disabled = false; });
+  }
+});
 
 async function loadArtworks({ scrollAnchor } = {}) {
   const anchor = scrollAnchor === undefined && state.selectedScreen === "artworks"
@@ -1875,7 +2162,10 @@ function renderArtworkReviewScenes(artwork, requestId) {
       <img alt="${escapeHtml(name)}" loading="eager" decoding="async">
       <div class="review-image-status">正在加载场景 ${index}</div>
       <button class="button-secondary small-button review-scene-retry hidden" type="button" data-review-retry="${index}">重试</button>
-      <span>${String(index).padStart(2, "0")} · ${escapeHtml(name)}</span>
+      <span>${String(index).padStart(2, "0")} · ${escapeHtml(name)}
+        ${(["black", "dark"].includes(artwork.design_shell) && [3, 8].includes(index)) ||
+          (["white", "light"].includes(artwork.design_shell) && [4, 7].includes(index))
+          ? '<strong class="review-sample-label">壳底对照</strong>' : ""}</span>
     </article>`;
   }).join("");
 
@@ -1929,7 +2219,9 @@ function renderArtworkReview(artwork, requestId) {
   review.sceneFailures.clear();
 
   $("review-title").textContent = artwork.title || "未命名作品";
+  $("review-design-record").disabled = false;
   $("review-subtitle").textContent = `${artwork.model || "未记录模型"} · ${new Date(artwork.created_at).toLocaleDateString("zh-CN")}`;
+  $("review-scene-note").textContent = "场景 02 的手指只叠在商品样机上，可能遮住左下图案。原图与生产 TIFF 保留该区域，请对照生产画布并逐张核对开孔、壳边和文字。";
   $("review-show-template").checked = false;
   $("review-show-template").disabled = compositionBlocksDelivery(artwork);
   $("review-print-overlay").classList.add("hidden");
@@ -1979,6 +2271,7 @@ async function openArtworkReview(artworkId) {
     retryingScenes: new Set(),
   };
   $("review-title").textContent = "正在读取作品";
+  $("review-design-record").disabled = true;
   $("review-subtitle").textContent = "";
   $("review-scene-grid").replaceChildren();
   $("review-print-status-text").textContent = "正在加载生产画布";
@@ -2001,6 +2294,86 @@ async function openArtworkReview(artworkId) {
     $("review-status").classList.add("error");
   }
 }
+
+const designRecordDialog = $("design-record-dialog");
+let designRecordData = null;
+
+$("review-design-record").addEventListener("click", async () => {
+  const artwork = state.artworkReview?.artwork;
+  if (!artwork) return;
+  const content = $("design-record-content");
+  designRecordData = null;
+  $("reuse-design-record").classList.add("hidden");
+  content.textContent = "正在读取…";
+  designRecordDialog.showModal();
+  try {
+    const result = await api(`/api/artworks/${encodeURIComponent(artwork.artwork_id)}/generation-record`, { cache: "no-store" });
+    if (!designRecordDialog.open || artwork.artwork_id !== state.artworkReview?.artworkId) return;
+    const record = result.record;
+    if (!record) {
+      content.textContent = "这件历史作品没有新版生成记录。";
+      return;
+    }
+    designRecordData = { record, artwork, hasReference: result.has_reference };
+    content.replaceChildren();
+    const labels = { theme: "主题", style: "风格", subject: "主体", placement: "背景分布", layout: "布局",
+      size: "主体大小", shell: "壳底", background: "背景", text: "文字", texture: "线条质感",
+      density: "装饰密度", keep: "必留元素", exclude: "禁用元素" };
+    const plan = record.plan;
+    const choices = state.template?.design_options;
+    const lookup = { layout: choices?.layouts, size: choices?.sizes, shell: choices?.shells,
+      placement: { full: "满版", local: "局部集中" } };
+    const fields = plan ? Object.entries(labels)
+      .filter(([key]) => plan[key])
+      .map(([key, label]) => `${label}：${lookup[key]?.[plan[key]] || plan[key]}`) : [];
+    if (plan?.palette) for (const [key, item] of Object.entries(plan.palette)) {
+      if (item.color) fields.push(`${colorRoles[key]}：${item.color}${item.locked ? "（锁定）" : ""}`);
+    }
+    const reference = record.reference;
+    const blocks = {
+      "原始描述": record.raw_description, "确认后的设计方案": fields.join("\n") || "旧版生成流程",
+      "实际发送的完整提示词": record.prompt,
+      "模型和规则": [record.model.model_id, record.model.output_size, record.preset_version, record.rule_version].filter(Boolean).join(" · "),
+      "请求参数": JSON.stringify(record.model.parameters, null, 2),
+    };
+    if (reference) blocks["参考图"] = [reference.name, `该次输入 SHA-256 ${reference.source_sha256}`,
+      reference.original_upload_sha256 ? `原始上传 SHA-256 ${reference.original_upload_sha256}` : "原始上传摘要未记录",
+      `实际发送 SHA-256 ${reference.sent_sha256}`, `发送尺寸 ${reference.sent_size.join(" × ")} px`].join("\n");
+    for (const [label, value] of Object.entries(blocks)) {
+      const heading = document.createElement("h3");
+      heading.textContent = label;
+      const block = document.createElement("pre");
+      block.textContent = value;
+      content.append(heading, block);
+    }
+    $("reuse-design-record").classList.toggle("hidden", !plan || retrievalOnly());
+  } catch (error) {
+    if (designRecordDialog.open) content.textContent = error.message;
+  }
+});
+
+$("close-design-record").addEventListener("click", () => designRecordDialog.close());
+$("reuse-design-record").addEventListener("click", async () => {
+  const saved = designRecordData;
+  if (!saved?.record.plan || retrievalOnly()) return;
+  const { record, artwork, hasReference } = saved;
+  $("prompt").value = record.raw_description;
+  const plan = { ...record.plan };
+  const pending = state.referenceImages.some((item) => scheduledReference(item) || needsDesignConfirmation(item));
+  let reference = hasReference && pending;
+  if (hasReference && !pending) {
+    reference = await addReferenceImages([{ artworkId: artwork.artwork_id, name: artwork.reference_name || "已保存的参考图" }]);
+  }
+  const mode = reference ? "reference" : "text";
+  if (!reference && plan.preset === "reference") plan.preset = "custom";
+  state.designDrafts[mode] = { edits: plan, raw: record.raw_description, send: record.send_description };
+  if (state.profiles.some((profile) => profile.profile_id === record.model.profile_id)) $("profile").value = record.model.profile_id;
+  designRecordDialog.close();
+  $("artwork-review-dialog").close();
+  setScreen("design");
+  saveDraft();
+  showToast("方案已复制到设计工作台。");
+});
 
 function openArtworkReviewScene(index) {
   const review = state.artworkReview;
@@ -2336,6 +2709,7 @@ async function initialize() {
     let restored = false;
     if (draft && state.selectionRequest === initialSelection) {
       $("prompt").value = draft.prompt || "";
+      state.designDrafts = draft.design_drafts || {};
       $("style").value = draft.style || template.styles[0];
       $("placement").value = draft.placement || template.placements[0];
       if (draft.artwork_id) restored = await selectArtwork(draft.artwork_id, { restorePrompt: false });

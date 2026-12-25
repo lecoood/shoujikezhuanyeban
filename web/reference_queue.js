@@ -111,13 +111,18 @@ const referenceQueue = (() => {
     });
   }
 
-  function schedule(scope, ids, options) {
-    return transaction("readwrite", async (items) => {
+  function schedule(scope, ids, options, replaceConfirmation = "") {
+    return transaction("readwrite", async (items, leases) => {
+      const lease = await result(leases.get(scope));
       for (const id of ids) {
         const record = await getItem(items, scope, id);
-        if (record && ["ready", "unreceived"].includes(record.status)) {
-          await result(items.put({ ...record, options, status: "waiting", message: "" }));
+        const replaceWaiting = replaceConfirmation && record?.status === "waiting" &&
+          record.options?.confirmation_id === replaceConfirmation;
+        if (!record || (!["ready", "unreceived"].includes(record.status) && !replaceWaiting) ||
+            (activeLease(lease) && lease.id === id)) {
+          throw new Error("参考图队列已经变化，请刷新并重新确认。");
         }
+        await result(items.put({ ...record, options, status: "waiting", message: "" }));
       }
     });
   }
@@ -130,7 +135,8 @@ const referenceQueue = (() => {
       if (original.retrySubmissionId) return "scheduled";
       const { name, file, artworkId, options } = original;
       await result(items.add(storedRecord(scope, {
-        submissionId: retryId, name, file, artworkId, options, status: "waiting",
+        submissionId: retryId, name, file, artworkId,
+        options: options.confirmation_id ? { ...options, retry_of: id } : options, status: "waiting",
       })));
       await result(items.put({ ...original, retrySubmissionId: retryId }));
       return "created";

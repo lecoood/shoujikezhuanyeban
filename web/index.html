@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f7f5">
   <title>印物工作台 · 天眼阶梯</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261218.4">
+  <link rel="stylesheet" href="/static/style.css?v=pod-design-1">
   <script defer src="/static/accounts.js?v=20261214.1"></script>
-  <script defer src="/static/reference_queue.js?v=20261216.9"></script>
-  <script defer src="/static/app.js?v=20261218.5"></script>
+  <script defer src="/static/reference_queue.js?v=pod-design-1"></script>
+  <script defer src="/static/app.js?v=pod-design-1"></script>
 </head>
 <body>
   <datalist id="model-service-list"></datalist>
@@ -75,7 +75,7 @@
 
         <div class="editor-grid">
           <section class="panel prompt-panel">
-            <div class="panel-heading"><div><span class="step">01</span><h2>图案描述</h2></div><button class="text-button" id="preview-prompt">查看完整提示词</button></div>
+            <div class="panel-heading"><div><span class="step">01</span><h2>图案描述</h2></div><button class="text-button" id="preview-prompt">设计方案与完整提示词</button></div>
             <label class="field-label" for="prompt">描述想要的印花元素、风格与构图</label>
             <textarea id="prompt" rows="7" placeholder="例如：东方天眼阶梯与几何星轨，呈现静谧华丽的气质，中心对称，精细线稿与织物纹理……"></textarea>
             <div class="reference-image-card" id="reference-card">
@@ -96,7 +96,7 @@
             </div>
             <div class="field"><label for="profile">图像模型</label><select id="profile"><option value="">请选择模型配置</option></select></div>
             <p class="form-message error hidden" id="direct-model-note" role="status"></p>
-            <div class="prompt-note"><span>i</span><span>主体和必留元素一起放进紫色打印区，整体宽度最多 60%，高度最多 31%。顶部 40% 留给背景，主体底边靠近距底部 10% 的位置。背景可铺满四边，配色按描述自动搭配。</span></div>
+            <div class="prompt-note"><span>i</span><span>主体大小按布局设置。顶部 40% 留给背景，底部 10% 参考线用于校对。关键内容避开摄像头、圆角和壳边，打印区按厂家参考图估算。</span></div>
             <button class="button-primary full-button" id="generate">✦　生成印花图案</button>
             <div class="customer-upload-card">
               <strong>客户来图定制</strong>
@@ -301,7 +301,9 @@
 
   <dialog id="artwork-review-dialog" class="artwork-review-dialog" aria-labelledby="review-title">
     <button class="dialog-close" id="close-artwork-review" aria-label="关闭">×</button>
-    <div class="review-heading"><div><div class="eyebrow">ARTWORK REVIEW</div><h2 id="review-title">作品预览</h2><p id="review-subtitle"></p></div></div>
+    <div class="review-heading"><div><div class="eyebrow">ARTWORK REVIEW</div><h2 id="review-title">作品预览</h2><p id="review-subtitle"></p>
+      <button type="button" class="text-button" id="review-design-record" disabled>查看生成记录</button>
+    </div></div>
     <div class="review-layout">
       <section class="review-print-section">
         <div class="review-section-heading"><h3>生产画布</h3><label class="review-overlay-toggle"><input type="checkbox" id="review-show-template"><span>显示打印区域参考线</span></label></div>
@@ -313,6 +315,7 @@
       </section>
       <section class="review-scenes-section">
         <div class="review-section-heading"><h3>8 张商品场景</h3><span>点击单张可放大</span></div>
+        <p id="review-scene-note" class="muted"></p>
         <div class="review-scene-grid" id="review-scene-grid"></div>
       </section>
     </div>
@@ -331,6 +334,73 @@
   </dialog>
   <dialog id="scene-dialog" class="scene-dialog"><button class="dialog-close" id="close-scene" aria-label="关闭">×</button><div class="scene-dialog-image"><img id="scene-large" alt="放大场景预览"><img id="scene-large-overlay" class="hidden" alt="厂家参考线"></div><div class="scene-dialog-footer"><div class="dialog-caption" id="scene-caption"></div><button class="button-secondary small-button" id="rerender-scene">重新渲染此场景</button></div></dialog>
   <dialog id="reference-dialog" class="scene-dialog" aria-labelledby="reference-caption"><button class="dialog-close" id="close-reference" aria-label="关闭">×</button><img id="reference-large" alt="放大的参考图"><div class="dialog-caption" id="reference-caption"></div></dialog>
+  <dialog id="design-plan-dialog" class="artwork-review-dialog design-plan-dialog" aria-labelledby="design-plan-title">
+  <button class="dialog-close" id="close-design-plan" type="button" aria-label="关闭">×</button>
+  <h2 id="design-plan-title">生成前设计方案</h2>
+  <p id="design-plan-context" class="muted"></p>
+  <div class="design-plan-columns">
+    <div class="design-plan-fields">
+      <div class="design-plan-row">
+        <label class="field">风格预设<select id="design-preset" data-plan="preset"></select></label>
+        <label class="field">绘画方式<input id="design-style" data-plan="style" placeholder="可自定义"></label>
+      </div>
+      <div class="design-plan-row">
+        <label class="field">设计主题<input data-plan="theme" placeholder="随图案描述"></label>
+        <label class="field">主体<input data-plan="subject" placeholder="随描述或参考图"></label>
+      </div>
+      <div class="design-plan-row">
+        <label class="field">布局<select data-plan="layout"></select></label>
+        <label class="field">主体大小<select data-plan="size"></select></label>
+      </div>
+      <div class="design-plan-row">
+        <label class="field">背景分布<select data-plan="placement"><option value="full">满版</option><option value="local">局部集中</option></select></label>
+        <label class="field">壳体底色<select data-plan="shell"></select></label>
+      </div>
+      <div class="design-plan-row" id="design-reference-fields">
+        <label class="field">参考图来源<select data-plan="source"></select></label>
+        <label class="field">参考图处理目的<select data-plan="purpose"></select></label>
+      </div>
+      <div class="design-plan-row">
+        <label class="field">背景<input data-plan="background"></label>
+        <label class="field">装饰密度<input data-plan="density"></label>
+      </div>
+      <div class="design-plan-row">
+        <label class="field">线条与质感<input data-plan="texture"></label>
+        <label class="field">文字要求<input data-plan="text" placeholder="例如：无文字"></label>
+      </div>
+      <div class="design-plan-row">
+        <label class="field">必须保留<input data-plan="keep"></label>
+        <label class="field">禁止出现<input data-plan="exclude"></label>
+      </div>
+      <fieldset class="design-palette">
+        <legend>配色</legend>
+        <div id="design-palette-fields"></div>
+        <label><input type="checkbox" data-plan="adapt_shell"> 在提示词中加入壳底适配建议</label>
+        <p class="muted">色块用于方案对照。成图颜色需核对，实物颜色以打样为准。</p>
+      </fieldset>
+    </div>
+    <div class="design-plan-request">
+      <label class="field">用户原始描述<textarea id="design-original" rows="3" readonly></textarea></label>
+      <label class="field">本次发送描述<textarea id="design-send" rows="4"></textarea></label>
+      <p id="design-plan-budget" class="muted" role="status"></p>
+      <pre id="design-compiled-prompt" aria-label="实际发送提示词"></pre>
+      <p class="muted">印刷安全区基于厂家参考图估算。主体大小是构图目标，成图请逐张核对样机。</p>
+    </div>
+  </div>
+  <div class="review-footer">
+    <span id="design-plan-message" role="status"></span>
+    <div class="design-plan-actions">
+      <button class="button-secondary" id="refresh-design-plan" type="button">更新提示词</button>
+      <button class="button-primary" id="accept-design-plan" type="button" disabled>确认并生成</button>
+    </div>
+  </div>
+</dialog>
+  <dialog class="prompt-dialog design-record-dialog" id="design-record-dialog" aria-labelledby="design-record-title">
+    <button class="dialog-close" id="close-design-record" aria-label="关闭">×</button>
+    <h2 id="design-record-title">生成记录</h2>
+    <div id="design-record-content"></div>
+    <button class="button-secondary hidden" id="reuse-design-record" type="button">复用设计方案</button>
+  </dialog>
   <dialog id="prompt-dialog" class="prompt-dialog"><button class="dialog-close" id="close-prompt" aria-label="关闭">×</button><h2>本次生成提示词</h2><pre id="prompt-full"></pre></dialog>
   <div class="toast" id="toast" role="status"></div>
 </body>

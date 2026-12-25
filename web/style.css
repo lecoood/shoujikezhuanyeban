@@ -979,6 +979,29 @@ input[type=range]{width:100%;
 .review-footer>span{color:#7b8981;font-size:8px}
 .review-footer .button-primary{min-height:34px;flex:0 0 auto}
 .review-export-dialog{position:relative}
+.design-plan-dialog{width:min(940px,96vw)}
+.design-plan-dialog h2{margin:0 32px 8px 0}
+.design-record-dialog{width:min(750px,94vw);max-height:88vh;overflow:auto}
+.design-record-dialog h3{font-size:13px;margin:16px 0 6px}
+#design-record-content pre{max-height:280px;overflow:auto;overflow-wrap:anywhere}
+.review-sample-label{color:#205c42;margin-left:4px}
+.design-plan-columns{display:grid;grid-template-columns:1.12fr 1fr;gap:20px;margin:16px 0}
+.design-plan-fields,.design-plan-request{display:grid;align-content:start;gap:12px;min-width:0}
+.design-plan-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.design-plan-dialog .field{font-size:12px;font-weight:600;gap:5px;min-width:0}
+.design-plan-dialog input,.design-plan-dialog select,.design-plan-dialog textarea{min-width:0;font-size:13px}
+.design-palette{margin:0;border:1px solid #dce6df;border-radius:8px;padding:10px;font-size:12px}
+.design-palette-row{display:grid;grid-template-columns:1fr auto minmax(110px,1.35fr);align-items:center;gap:8px;margin:7px 0}
+.design-palette-row label,.design-plan-actions{display:flex;align-items:center;gap:7px}
+.design-palette-row input[type=text]{width:88px}
+.design-palette-origin{display:inline-flex;align-items:center;gap:4px;margin-inline-end:4px}
+.design-palette-origin i{display:inline-block;width:12px;height:12px;border:1px solid #c1ccc6;border-radius:2px}
+.design-plan-dialog pre{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;background:white;border:1px solid #e0e9e3;border-radius:8px;font:inherit;font-size:12px}
+.design-plan-actions{justify-content:end;flex-wrap:wrap}
+.design-plan-actions button{font-size:12px}
+.design-plan-dialog .review-footer>span{font-size:12px}
+@media(max-width:680px){.design-plan-columns{grid-template-columns:1fr}.design-palette-row{grid-template-columns:1fr auto}.design-palette-row>span{grid-column:1/-1}}
+
 .review-export-description{margin:0 0 14px;color:#839189;font-size:10px;line-height:1.6}
 .review-export-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .review-export-actions button{min-height:32px}

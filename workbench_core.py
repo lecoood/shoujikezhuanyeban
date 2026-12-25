@@ -104,6 +104,7 @@ class ModelProfile:
     provider_type: str = "openai_images"
     estimated_cost_rmb: float | None = None
     max_cost_rmb: float | None = None
+    revision: str = ""
 
 
 @dataclass
