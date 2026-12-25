@@ -1756,10 +1756,12 @@ async function createGeneration() {
 async function enqueueTextDesign(body) {
   state.submittingGeneration = true;
   $("generate").disabled = true;
-  setMessage("design-message", "图片生成可能需要一段时间，完成后可在作品列表查看。");
   saveDraft();
   try {
-    const result = await api("/api/generations", { method: "POST", body: JSON.stringify(body) });
+    const result = await api("/api/generations", {
+      method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    });
+    setMessage("design-message", "已进入生成队列，完成后可在作品列表查看。");
     upsertGenerationJob({
       job_id: result.job_id,
       title: body.prompt.slice(0, 36),
@@ -1773,8 +1775,6 @@ async function enqueueTextDesign(body) {
     });
     renderGenerationJobs();
     startGenerationPolling();
-  } catch (error) {
-    setMessage("design-message", error.message, "error");
   } finally {
     state.submittingGeneration = false;
     renderReferenceImages();
@@ -1826,7 +1826,7 @@ function invalidateDesignPreview() {
   review.preview = null;
   $("accept-design-plan").disabled = true;
   $("design-compiled-prompt").textContent = "";
-  $("design-plan-budget").textContent = "设置已变更，请更新提示词。";
+  $("design-plan-budget").textContent = "";
 }
 
 function readDesignRequest(review) {
@@ -1878,12 +1878,31 @@ function renderColorSuggestions(result) {
 async function refreshDesignPlan() {
   const review = state.designReview;
   if (!review || review.preparing || review.submitting) return;
+  window.clearTimeout(review.previewTimer);
   invalidateDesignPreview();
+  $("accept-design-plan").textContent = "正在更新提示词…";
+  setMessage("design-plan-message", "正在编译提示词…");
+  if (!review.items) {
+    review.preparing = true;
+    try {
+      review.items = await prepareDesignReferences(review);
+    } catch (error) {
+      if (state.designReview === review) {
+        $("accept-design-plan").textContent = "确认并生成";
+        setMessage("design-plan-message", `${error.message} 请点击「更新提示词」重试。`, "error");
+      }
+      return;
+    } finally {
+      review.preparing = false;
+    }
+    if (state.designReview !== review) return;
+  }
   const revision = review.revision;
   const request = readDesignRequest(review);
-  setMessage("design-plan-message", "正在编译提示词…");
   try {
-    const preview = await api("/api/prompt-preview", { method: "POST", body: JSON.stringify(request) });
+    const preview = await api("/api/prompt-preview", {
+      method: "POST", body: JSON.stringify(request), signal: AbortSignal.timeout(15000),
+    });
     if (state.designReview !== review || review.revision !== revision) return;
     review.preview = preview;
     review.request = request;
@@ -1895,7 +1914,13 @@ async function refreshDesignPlan() {
     setMessage("design-plan-message", preview.can_generate ? note : "提示词过长，请调整本次发送描述后更新。", preview.can_generate ? "info" : "error");
     $("accept-design-plan").disabled = !preview.can_generate;
   } catch (error) {
-    if (state.designReview === review && review.revision === revision) setMessage("design-plan-message", error.message, "error");
+    if (state.designReview === review && review.revision === revision) {
+      setMessage("design-plan-message", `提示词更新失败。${error.message} 请重试更新。`, "error");
+    }
+  } finally {
+    if (state.designReview === review && review.revision === revision) {
+      $("accept-design-plan").textContent = "确认并生成";
+    }
   }
 }
 
@@ -1941,7 +1966,7 @@ async function openDesignPlan(references) {
     : state.designDrafts[mode] || {};
   const raw = previous?.prompt ?? $("prompt").value;
   const review = { mode, references, profileId: config.profile_id, raw, edits: { ...(draft.edits || {}) }, revision: 0,
-    preparing: Boolean(references.length), replaceConfirmation: previous?.confirmation_id || "" };
+    replaceConfirmation: previous?.confirmation_id || "" };
   state.designReview = review;
   const styles = Object.fromEntries(Object.entries(settings.presets).map(([key, value]) => [key, value.label]));
   designSelect("preset", { ...(references.length ? { reference: "随参考图" } : {}), custom: "自定义", ...styles });
@@ -1957,15 +1982,7 @@ async function openDesignPlan(references) {
   $("design-send").value = draft.raw === raw ? draft.send ?? raw : raw;
   $("design-plan-context").textContent = references.length ? `${references.length} 张参考图 · 每张独立生成` : "文字生图";
   planDialog.showModal();
-  invalidateDesignPreview();
-  try {
-    review.items = await prepareDesignReferences(review);
-    if (state.designReview !== review) return;
-    review.preparing = false;
-    await refreshDesignPlan();
-  } catch (error) {
-    if (state.designReview === review) setMessage("design-plan-message", error.message, "error");
-  }
+  await refreshDesignPlan();
 }
 
 function saveDesignDraft() {
@@ -1991,6 +2008,12 @@ planDialog.addEventListener("input", (event) => {
     $(`design-suggestion-${color}`).replaceChildren();
   } else if (input !== $("design-send")) return;
   invalidateDesignPreview();
+  if (!review.preparing) {
+    $("accept-design-plan").textContent = "正在更新提示词…";
+    setMessage("design-plan-message", "正在更新提示词…");
+    window.clearTimeout(review.previewTimer);
+    review.previewTimer = window.setTimeout(refreshDesignPlan, 300);
+  }
   saveDesignDraft();
 });
 
@@ -2001,6 +2024,7 @@ planDialog.addEventListener("cancel", (event) => {
   if (state.designReview?.submitting) event.preventDefault();
 });
 planDialog.addEventListener("close", () => {
+  window.clearTimeout(state.designReview?.previewTimer);
   state.designReview?.cancelHash?.();
   state.designReview = null;
 });
@@ -2010,11 +2034,15 @@ $("accept-design-plan").addEventListener("click", async () => {
   if (!review?.preview?.can_generate || review.submitting || review.preparing) return;
   review.submitting = true;
   $("accept-design-plan").disabled = true;
+  $("accept-design-plan").textContent = "正在提交…";
+  $("refresh-design-plan").disabled = true;
+  setMessage("design-plan-message", "正在确认方案并提交任务…");
   const controls = [...planDialog.querySelectorAll("input,select,textarea")].filter((input) => !input.disabled);
   controls.forEach((input) => { input.disabled = true; });
   try {
     const result = await api("/api/design-confirmations", { method: "POST",
-      body: JSON.stringify({ ...review.request, fingerprint: review.preview.fingerprint }) });
+      body: JSON.stringify({ ...review.request, fingerprint: review.preview.fingerprint }),
+      signal: AbortSignal.timeout(15000) });
     saveDesignDraft();
     const options = { profile_id: review.profileId, confirmation_id: result.confirmation_id,
       prompt: review.raw, approved_prompt: review.preview.prompt, confirmed_plan: review.preview.plan,
@@ -2023,15 +2051,23 @@ $("accept-design-plan").addEventListener("click", async () => {
       if (await submitReferenceBatch(review.references, options, review.replaceConfirmation)) planDialog.close();
       else setMessage("design-plan-message", "参考图未进入队列，请关闭后刷新列表并重试。", "error");
     } else {
+      review.submissionId ||= referenceSubmissionId();
+      await enqueueTextDesign({ ...options, submission_id: review.submissionId });
       planDialog.close();
-      await enqueueTextDesign({ ...options, submission_id: referenceSubmissionId() });
     }
   } catch (error) {
-    invalidateDesignPreview();
-    setMessage("design-plan-message", error.message, "error");
+    if (error.status === 409 && error.detail?.code === "design_changed") {
+      invalidateDesignPreview();
+      setMessage("design-plan-message", `${error.message} 请更新提示词后重新确认。`, "error");
+    } else {
+      setMessage("design-plan-message", `提交失败。${error.message}`, "error");
+    }
   } finally {
     review.submitting = false;
     controls.forEach((input) => { input.disabled = false; });
+    $("refresh-design-plan").disabled = false;
+    $("accept-design-plan").disabled = !review.preview?.can_generate;
+    $("accept-design-plan").textContent = "确认并生成";
   }
 });
 

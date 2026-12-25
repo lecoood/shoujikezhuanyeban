@@ -999,6 +999,7 @@ input[type=range]{width:100%;
 .design-plan-dialog pre{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;background:white;border:1px solid #e0e9e3;border-radius:8px;font:inherit;font-size:12px}
 .design-plan-actions{justify-content:end;flex-wrap:wrap}
 .design-plan-actions button{font-size:12px}
+.design-plan-actions button:disabled{opacity:.55;cursor:not-allowed}
 .design-plan-dialog .review-footer>span{font-size:12px}
 @media(max-width:680px){.design-plan-columns{grid-template-columns:1fr}.design-palette-row{grid-template-columns:1fr auto}.design-palette-row>span{grid-column:1/-1}}
 
