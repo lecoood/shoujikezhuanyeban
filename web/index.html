@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f7f5">
   <title>印物工作台 · 天眼阶梯</title>
-  <link rel="stylesheet" href="/static/style.css?v=pod-design-2">
+  <link rel="stylesheet" href="/static/style.css?v=pod-style-50-1">
   <script defer src="/static/accounts.js?v=20261214.1"></script>
   <script defer src="/static/reference_queue.js?v=pod-design-1"></script>
-  <script defer src="/static/app.js?v=pod-design-2"></script>
+  <script defer src="/static/app.js?v=pod-style-50-1"></script>
 </head>
 <body>
   <datalist id="model-service-list"></datalist>
@@ -340,10 +340,28 @@
   <p id="design-plan-context" class="muted"></p>
   <div class="design-plan-columns">
     <div class="design-plan-fields">
-      <div class="design-plan-row">
-        <label class="field">风格预设<select id="design-preset" data-plan="preset"></select></label>
-        <label class="field">绘画方式<input id="design-style" data-plan="style" placeholder="可自定义"></label>
-      </div>
+      <input id="design-preset" data-plan="preset" type="hidden" value="custom">
+      <section class="design-style-library" aria-label="50 种标准设计风格">
+        <div class="design-style-toolbar">
+          <label class="field">搜索风格<input id="design-style-search" type="search" placeholder="输入中文或英文名称"></label>
+          <label class="field">系列<select id="design-style-category"></select></label>
+          <label class="field">使用方式<select id="design-style-mode" data-plan="style_mode"></select></label>
+          <button class="button-secondary small-button" id="design-style-random" type="button">随机选一种</button>
+        </div>
+        <div class="design-style-quick">
+          <button class="text-button" id="design-follow-reference" type="button">沿用参考图风格</button>
+          <button class="text-button" id="design-use-custom-style" type="button">按描述自定义</button>
+        </div>
+        <p id="design-style-count" class="muted" aria-live="polite"></p>
+        <div id="design-style-options" class="design-style-options"></div>
+        <label class="field">风格补充<input id="design-style" data-plan="style" placeholder="可补充个人风格要求"></label>
+        <div id="design-batch-preview" class="design-batch-preview hidden">
+          <label class="field">逐张检查批次分配
+            <select id="design-batch-reference"></select>
+          </label>
+          <p id="design-batch-assignment" class="muted"></p>
+        </div>
+      </section>
       <div class="design-plan-row">
         <label class="field">设计主题<input data-plan="theme" placeholder="随图案描述"></label>
         <label class="field">主体<input data-plan="subject" placeholder="随描述或参考图"></label>
@@ -374,6 +392,7 @@
       </div>
       <fieldset class="design-palette">
         <legend>配色</legend>
+        <label class="field">配色方向<select id="design-palette-direction" data-plan="palette_direction"></select></label>
         <div id="design-palette-fields"></div>
         <label><input type="checkbox" data-plan="adapt_shell"> 在提示词中加入壳底适配建议</label>
         <p class="muted">色块用于方案对照。成图颜色需核对，实物颜色以打样为准。</p>

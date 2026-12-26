@@ -1792,14 +1792,125 @@ function designSelect(field, values) {
   );
 }
 
+function currentDesignStyleIds(review) {
+  if (Array.isArray(review.edits.style_ids)) return review.edits.style_ids;
+  const legacyStyle = state.template.design_options.legacy_presets?.[review.edits.preset];
+  return legacyStyle ? [legacyStyle] : [];
+}
+
+function saveDesignStyleSelection(review, styleIds, method = "manual", seed = "", preset = "style_library") {
+  if (review.submitting) return;
+  if (styleIds.length && !review.edits.style && $("design-style").value === $("style").value) {
+    $("design-style").value = "";
+  }
+  review.edits.style_ids = [...styleIds];
+  if (method === "random" || preset !== "style_library") review.edits.style_mode = "single";
+  review.edits.selection_method = method;
+  review.edits.random_seed = seed;
+  review.edits.preset = preset;
+  $("design-preset").value = review.edits.preset;
+  $("design-style-mode").value = review.edits.style_mode || "single";
+  invalidateDesignPreview();
+  renderStyleLibrary(review);
+  $("accept-design-plan").textContent = "正在更新提示词…";
+  setMessage("design-plan-message", "正在更新提示词…");
+  window.clearTimeout(review.previewTimer);
+  review.previewTimer = window.setTimeout(refreshDesignPlan, 300);
+  saveDesignDraft();
+}
+
+function renderStyleLibrary(review = state.designReview) {
+  if (!review || !state.template?.design_options) return;
+  const settings = state.template.design_options;
+  const selected = currentDesignStyleIds(review);
+  const mode = $("design-style-mode").value;
+  const search = $("design-style-search").value.trim().toLocaleLowerCase();
+  const categoryOptions = { all: "全部系列", ...Object.fromEntries(
+    Object.entries(settings.categories).map(([id, entry]) => [id, entry.label])
+  ) };
+  if (!$("design-style-category").options.length) {
+    $("design-style-category").replaceChildren(
+      ...Object.entries(categoryOptions).map(([id, label]) => new Option(label, id))
+    );
+    $("design-style-category").value = "all";
+  }
+  const category = $("design-style-category").value;
+  const filtered = Object.values(settings.styles).filter((style) =>
+    (category === "all" || style.category === category) &&
+    (!search || `${style.label} ${style.english} ${settings.categories[style.category].label}`
+      .toLocaleLowerCase().includes(search))
+  );
+  const grid = $("design-style-options");
+  grid.replaceChildren();
+  for (const style of filtered) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.styleId = style.id;
+    button.className = `design-style-card${selected.includes(style.id) ? " selected" : ""}`;
+    button.setAttribute("aria-pressed", String(selected.includes(style.id)));
+    button.disabled = review.preparing || review.submitting;
+    const name = document.createElement("strong");
+    name.textContent = style.label;
+    const english = document.createElement("span");
+    english.className = "design-style-english";
+    english.textContent = style.english;
+    const detail = document.createElement("span");
+    detail.className = "design-style-detail";
+    detail.textContent = style.visual;
+    const accent = document.createElement("span");
+    accent.className = "design-style-accent";
+    accent.textContent = `${style.line} · ${style.material} · 配色参考（可改）${style.palette_directions.slice(0, 2).join(" / ")}`;
+    button.append(name, english, detail, accent);
+    button.addEventListener("click", () => {
+      const current = currentDesignStyleIds(review);
+      const next = mode === "single"
+        ? [style.id]
+        : current.includes(style.id) ? current.filter((id) => id !== style.id) : [...current, style.id];
+      saveDesignStyleSelection(review, next);
+    });
+    grid.append(button);
+  }
+  const selectedNames = selected.map((id) => settings.styles[id]?.label).filter(Boolean);
+  $("design-style-count").textContent = selected.length
+    ? `已选 ${selected.length} 种：${selectedNames.join("、")}`
+    : mode === "batch" ? "从全部 50 种风格自动分配。可选择至少两种来限定范围。"
+    : review.edits.preset === "reference" ? "沿用参考图绘画方式。" : "按描述和手动设计字段生成。";
+  const batchOption = $("design-style-mode").querySelector('option[value="batch"]');
+  batchOption.disabled = review.references.length < 2;
+  $("design-follow-reference").classList.toggle("hidden", !review.references.length);
+  $("design-style").disabled = review.edits.preset === "reference" && mode !== "batch";
+}
+
 function renderDesignFields() {
   const review = state.designReview;
   const settings = state.template.design_options;
   const edits = review.edits;
-  const preset = edits.preset || (review.references.length ? "reference" : "custom");
+  const selectedStyleIds = currentDesignStyleIds(review);
+  let preset = edits.preset || (review.references.length > 1 ? "style_library" : review.references.length ? "reference" : "custom");
+  const defaultMode = !edits.preset && review.references.length > 1 ? "batch" : selectedStyleIds.length > 1 ? "blend" : "single";
+  if (!Array.isArray(edits.style_ids) && settings.legacy_presets?.[preset]) {
+    const oldPalette = settings.legacy_palette_defaults?.[preset] || {};
+    edits.palette = { ...edits.palette };
+    for (const [role, color] of Object.entries(oldPalette)) {
+      const previous = edits.palette?.[role];
+      if (previous && !previous.locked && previous.color?.toUpperCase() === color) {
+        edits.palette[role] = { ...previous, color: "" };
+      }
+    }
+    edits.style_ids = [settings.legacy_presets[preset]];
+    preset = "style_library";
+  }
+  edits.preset = preset;
+  edits.style_mode ||= defaultMode;
+  if (edits.style_mode === "batch" && review.references.length < 2) {
+    edits.style_mode = selectedStyleIds.length > 1 ? "blend" : "single";
+  }
+  edits.palette_direction ||= "auto";
+  $("design-preset").value = preset;
+  $("design-style-mode").value = edits.style_mode;
   const defaults = settings.presets[preset] || {};
   const values = {
-    preset, style: defaults.label || (review.references.length ? "" : $("style").value),
+    preset, style: edits.style || (selectedStyleIds.length || review.references.length ? "" : $("style").value),
     layout: "lower", placement: $("placement").value === "局部构图" ? "local" : "full",
     size: "standard", source: "unspecified", purpose: "preserve", shell: "auto",
     ...defaults, ...edits,
@@ -1809,8 +1920,8 @@ function renderDesignFields() {
     if (input.type === "checkbox") input.checked = Boolean(values[name]);
     else input.value = name === "style" && preset === "reference" ? "" : values[name] || "";
   }
-  $("design-style").disabled = preset === "reference";
   $("design-reference-fields").classList.toggle("hidden", !review.references.length);
+  renderStyleLibrary(review);
   for (const role of Object.keys(colorRoles)) {
     const value = edits.palette?.[role];
     $(`design-color-${role}`).value = value?.color ?? defaults.palette?.[role] ?? "";
@@ -1827,6 +1938,7 @@ function invalidateDesignPreview() {
   $("accept-design-plan").disabled = true;
   $("design-compiled-prompt").textContent = "";
   $("design-plan-budget").textContent = "";
+  $("design-batch-preview").classList.add("hidden");
 }
 
 function readDesignRequest(review) {
@@ -1838,6 +1950,10 @@ function readDesignRequest(review) {
   design_plan.palette = Object.fromEntries(Object.keys(colorRoles).map((role) => [
     role, { color: $(`design-color-${role}`).value.trim(), locked: $(`design-lock-${role}`).checked },
   ]));
+  design_plan.style_ids = currentDesignStyleIds(review);
+  design_plan.style_mode = $("design-style-mode").value;
+  design_plan.selection_method = review.edits.selection_method || "manual";
+  design_plan.random_seed = review.edits.random_seed || "";
   return { prompt: review.raw, send_description: $("design-send").value, profile_id: review.profileId,
     design_plan, references: review.items || [] };
 }
@@ -1875,11 +1991,52 @@ function renderColorSuggestions(result) {
   }
 }
 
+function renderBatchStylePreview(preview, review) {
+  const container = $("design-batch-preview");
+  const select = $("design-batch-reference");
+  const assignments = preview.batch_previews || [];
+  container.classList.toggle("hidden", assignments.length === 0);
+  if (!assignments.length) {
+    select.replaceChildren();
+    $("design-batch-assignment").textContent = "";
+    return;
+  }
+  const styles = state.template.design_options.styles;
+  select.replaceChildren(...assignments.map((item, index) => {
+    const reference = review.references.find((entry) => entry.submissionId === item.reference_id);
+    const title = reference?.name || reference?.artworkId || `图片 ${index + 1}`;
+    const styleNames = item.style_ids.map((id) => styles[id]?.label || id).join(" + ");
+    const option = new Option(`${String(index + 1).padStart(2, "0")} · ${title} · ${styleNames}`, item.reference_id);
+    return option;
+  }));
+  const showSelected = () => {
+    const item = assignments.find((entry) => entry.reference_id === select.value);
+    if (!item) return;
+    const styleNames = item.style_ids.map((id) => styles[id]?.label || id).join(" + ");
+    const direction = state.template.design_options.palette_direction_labels[item.palette_direction] || item.palette_direction;
+    $("design-batch-assignment").textContent =
+      `${styleNames} · ${direction} · ${item.prompt_chars} / ${item.can_generate ? preview.max_chars ?? "模型字符上限" : "超出提示词限制"} 字符`;
+    $("design-compiled-prompt").textContent = item.prompt;
+  };
+  select.onchange = showSelected;
+  showSelected();
+}
+
 async function refreshDesignPlan() {
   const review = state.designReview;
   if (!review || review.preparing || review.submitting) return;
   window.clearTimeout(review.previewTimer);
   invalidateDesignPreview();
+  const styleCount = currentDesignStyleIds(review).length;
+  const selectionMode = $("design-style-mode").value;
+  if ((selectionMode === "blend" && styleCount < 2) ||
+      (selectionMode === "batch" && (styleCount === 1 || review.references.length < 2))) {
+    $("accept-design-plan").textContent = "确认并生成";
+    setMessage("design-plan-message",
+      selectionMode === "batch" ? "请选择至少两种候选风格，或清空选择以使用完整风格库。" : "多选融合至少选择两种风格。",
+      "error");
+    return;
+  }
   $("accept-design-plan").textContent = "正在更新提示词…";
   setMessage("design-plan-message", "正在编译提示词…");
   if (!review.items) {
@@ -1910,6 +2067,7 @@ async function refreshDesignPlan() {
     $("design-plan-budget").textContent = preview.max_chars === null
       ? `${preview.prompt_chars} 字符` : `${preview.prompt_chars} / ${preview.max_chars} 字符`;
     renderColorSuggestions(preview);
+    renderBatchStylePreview(preview, review);
     const note = request.design_plan.text !== preview.plan.text ? "文字要求以你的发送描述为准。" : "";
     setMessage("design-plan-message", preview.can_generate ? note : "提示词过长，请调整本次发送描述后更新。", preview.can_generate ? "info" : "error");
     $("accept-design-plan").disabled = !preview.can_generate;
@@ -1968,8 +2126,8 @@ async function openDesignPlan(references) {
   const review = { mode, references, profileId: config.profile_id, raw, edits: { ...(draft.edits || {}) }, revision: 0,
     replaceConfirmation: previous?.confirmation_id || "" };
   state.designReview = review;
-  const styles = Object.fromEntries(Object.entries(settings.presets).map(([key, value]) => [key, value.label]));
-  designSelect("preset", { ...(references.length ? { reference: "随参考图" } : {}), custom: "自定义", ...styles });
+  designSelect("style_mode", settings.style_modes);
+  designSelect("palette_direction", settings.palette_direction_labels);
   for (const [field, key] of Object.entries({ layout: "layouts", size: "sizes", source: "sources",
     purpose: "purposes", shell: "shells" })) designSelect(field, settings[key]);
   $("design-palette-fields").innerHTML = Object.entries(colorRoles).map(([role, label]) => `
@@ -1984,6 +2142,38 @@ async function openDesignPlan(references) {
   planDialog.showModal();
   await refreshDesignPlan();
 }
+
+$("design-style-search").addEventListener("input", () => renderStyleLibrary());
+$("design-style-category").addEventListener("change", () => renderStyleLibrary());
+$("design-style-random").addEventListener("click", () => {
+  const review = state.designReview;
+  if (!review) return;
+  const settings = state.template.design_options;
+  const category = $("design-style-category").value;
+  const search = $("design-style-search").value.trim().toLocaleLowerCase();
+  const candidates = Object.values(settings.styles).filter((style) =>
+    (category === "all" || style.category === category) &&
+    (!search || `${style.label} ${style.english} ${settings.categories[style.category].label}`
+      .toLocaleLowerCase().includes(search))
+  );
+  if (!candidates.length) {
+    setMessage("design-plan-message", "当前搜索条件没有可随机选择的风格。", "error");
+    return;
+  }
+  const randomBytes = crypto.getRandomValues(new Uint32Array(2));
+  const seed = [...randomBytes].map((value) => value.toString(16)).join("-");
+  saveDesignStyleSelection(review, [candidates[randomBytes[0] % candidates.length].id], "random", seed);
+});
+$("design-follow-reference").addEventListener("click", () => {
+  const review = state.designReview;
+  if (!review?.references.length) return;
+  saveDesignStyleSelection(review, [], "manual", "", "reference");
+});
+$("design-use-custom-style").addEventListener("click", () => {
+  const review = state.designReview;
+  if (!review) return;
+  saveDesignStyleSelection(review, [], "manual", "", "custom");
+});
 
 function saveDesignDraft() {
   const review = state.designReview;
@@ -2001,6 +2191,17 @@ planDialog.addEventListener("input", (event) => {
   if (field) {
     review.edits[field] = input.type === "checkbox" ? input.checked : input.value;
     if (field === "preset") renderDesignFields();
+    if (field === "style_mode") {
+      if (input.value === "single" && currentDesignStyleIds(review).length > 1) {
+        review.edits.style_ids = currentDesignStyleIds(review).slice(0, 1);
+      }
+      if (input.value === "batch") review.edits.preset = "style_library";
+      else if (!currentDesignStyleIds(review).length && review.edits.preset === "style_library") {
+        review.edits.preset = review.references.length ? "reference" : "custom";
+      }
+      $("design-preset").value = review.edits.preset;
+      renderStyleLibrary(review);
+    }
   } else if (color) {
     review.edits.palette = { ...review.edits.palette, [color]: {
       color: $(`design-color-${color}`).value.trim(), locked: $(`design-lock-${color}`).checked,
@@ -2352,7 +2553,7 @@ $("review-design-record").addEventListener("click", async () => {
     }
     designRecordData = { record, artwork, hasReference: result.has_reference };
     content.replaceChildren();
-    const labels = { theme: "主题", style: "风格", subject: "主体", placement: "背景分布", layout: "布局",
+    const labels = { theme: "主题", style: "风格补充", subject: "主体", placement: "背景分布", layout: "布局",
       size: "主体大小", shell: "壳底", background: "背景", text: "文字", texture: "线条质感",
       density: "装饰密度", keep: "必留元素", exclude: "禁用元素" };
     const plan = record.plan;
@@ -2362,6 +2563,14 @@ $("review-design-record").addEventListener("click", async () => {
     const fields = plan ? Object.entries(labels)
       .filter(([key]) => plan[key])
       .map(([key, label]) => `${label}：${lookup[key]?.[plan[key]] || plan[key]}`) : [];
+    if (plan?.style_ids?.length) {
+      const names = plan.style_ids.map((id) => choices?.styles?.[id]?.label || id);
+      fields.unshift(`标准风格：${names.join(" + ")}`);
+    }
+    if (plan?.style_mode) fields.push(`使用方式：${choices?.style_modes?.[plan.style_mode] || plan.style_mode}`);
+    if (plan?.palette_direction) {
+      fields.push(`配色方向：${choices?.palette_direction_labels?.[plan.palette_direction] || plan.palette_direction}`);
+    }
     if (plan?.palette) for (const [key, item] of Object.entries(plan.palette)) {
       if (item.color) fields.push(`${colorRoles[key]}：${item.color}${item.locked ? "（锁定）" : ""}`);
     }
@@ -2372,6 +2581,10 @@ $("review-design-record").addEventListener("click", async () => {
       "模型和规则": [record.model.model_id, record.model.output_size, record.preset_version, record.rule_version].filter(Boolean).join(" · "),
       "请求参数": JSON.stringify(record.model.parameters, null, 2),
     };
+    if (plan?.style_configs) blocks["实际风格配置"] = JSON.stringify(plan.style_configs, null, 2);
+    if (record.batch_style_assignment) {
+      blocks["批次实际分配"] = JSON.stringify(record.batch_style_assignment, null, 2);
+    }
     if (reference) blocks["参考图"] = [reference.name, `该次输入 SHA-256 ${reference.source_sha256}`,
       reference.original_upload_sha256 ? `原始上传 SHA-256 ${reference.original_upload_sha256}` : "原始上传摘要未记录",
       `实际发送 SHA-256 ${reference.sent_sha256}`, `发送尺寸 ${reference.sent_size.join(" × ")} px`].join("\n");

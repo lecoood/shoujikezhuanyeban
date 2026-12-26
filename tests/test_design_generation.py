@@ -114,6 +114,69 @@ class DesignGenerationTests(unittest.TestCase):
             self.assertEqual(proof["sent_sha256"], hashlib.sha256(sent).hexdigest())
             self.assertEqual(frozen["enriched_prompt"], preview["prompt"])
 
+    def test_batch_confirmation_freezes_individual_styles_prompts_and_records(self):
+        images = [self.reference_fixture("salmon"), self.reference_fixture("blue"),
+                  self.reference_fixture("yellow"), self.reference_fixture("green")]
+        submission_ids = [str(uuid4()) for _ in images]
+        descriptors = [
+            {"submission_id": item_id, "sha256": hashlib.sha256(image).hexdigest()}
+            for item_id, image in zip(submission_ids, images)
+        ]
+        plan = {
+            "preset": "style_library",
+            "style_ids": ["dreamy_fairytale", "cyberpunk", "american_vintage", "watercolor"],
+            "style_mode": "batch",
+            "selection_method": "manual",
+        }
+        request = {**self.body, "design_plan": plan, "references": descriptors}
+        preview = web_server.prompt_preview(request)
+        assignments = preview["batch_previews"]
+        self.assertEqual([item["reference_id"] for item in assignments], submission_ids)
+        assigned_styles = [item["style_ids"][0] for item in assignments]
+        self.assertEqual(len(set(assigned_styles)), 4)
+        self.assertEqual(preview["can_generate"], True)
+        default = web_server.prompt_preview({
+            **request, "design_plan": {**plan, "style_ids": [], "palette_direction": "warm"},
+        })
+        self.assertEqual(default["plan"]["style_ids"], [])
+        self.assertEqual(default["plan"]["style_configs"], {})
+        self.assertEqual(len({tuple(item["style_ids"]) for item in default["batch_previews"]}), len(images))
+        self.assertEqual({item["palette_direction"] for item in default["batch_previews"]}, {"warm"})
+        confirmation = web_server.confirm_design({**request, "fingerprint": preview["fingerprint"]})
+        queued = []
+
+        def capture(job, profile, worker, frozen, passed_profile, api_key, *, reference_file):
+            with reference_file:
+                queued.append((frozen, reference_file.read()))
+
+        with patch.object(web_server, "_queue_job", side_effect=capture) as admit:
+            for submission_id, image in zip(submission_ids, images):
+                web_server._submit_generation(
+                    {"profile_id": "seedream", "confirmation_id": confirmation["confirmation_id"],
+                     "submission_id": submission_id},
+                    upload=UploadFile(io.BytesIO(image), filename="batch.jpg"),
+                )
+
+        self.assertEqual(admit.call_count, len(images))
+        for index, (frozen, sent) in enumerate(queued):
+            expected = assignments[index]
+            proof = frozen["reference_record"]
+            item = frozen["confirmed_design_item"]
+            self.assertEqual(item["prompt"], expected["prompt"])
+            self.assertEqual(item["plan"]["style_ids"], expected["style_ids"])
+            self.assertEqual(item["plan"]["palette_direction"], expected["palette_direction"])
+            self.assertEqual(frozen["enriched_prompt"], expected["prompt"])
+            self.assertEqual(proof["confirmed_item_id"], submission_ids[index])
+            self.assertEqual(proof["sent_sha256"], hashlib.sha256(sent).hexdigest())
+
+            folder = web_server.PROJECT_DIR / f"batch-artwork-{index}"
+            folder.mkdir(parents=True)
+            web_server._save_generation_record(folder, frozen, self.profile)
+            record = web_server.load_json(folder / "generation_record.json", {})
+            self.assertEqual(record["plan"]["style_ids"], expected["style_ids"])
+            self.assertEqual(record["prompt"], expected["prompt"])
+            self.assertEqual(record["batch_style_assignment"]["palette_direction"], expected["palette_direction"])
+
     def test_retry_requires_failed_original_and_uses_frozen_item(self):
         payload = self.reference_fixture()
         original, retry = str(uuid4()), str(uuid4())

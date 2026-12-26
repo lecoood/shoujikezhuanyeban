@@ -1,75 +1,1399 @@
 {
-  "version": "pod-presets-1",
-  "presets": {
+  "version": "pod-style-library-1",
+  "palette_directions": {
+    "auto": "按用户主题自由配色，每张变换色相关系，不复用风格示例色值",
+    "pastel": "低饱和柔和色阶",
+    "vivid": "高明度高彩度并区分主辅",
+    "cool": "冷色为主，暖色仅作强调",
+    "warm": "暖色为主，冷色仅作强调",
+    "earthy": "自然土色与低彩度关系",
+    "monochrome": "同一色相的明暗层次",
+    "complementary": "主辅色采用互补关系",
+    "neon": "高亮电子色与深浅反差",
+    "jewel": "宝石色深浅关系",
+    "metallic": "金属感只用于材质高光，不限定整体主色",
+    "seasonal": "按主体主题生成季节配色"
+  },
+  "palette_direction_labels": {
+    "auto": "自由配色并主动变化",
+    "pastel": "粉彩",
+    "vivid": "鲜亮",
+    "cool": "冷色",
+    "warm": "暖色",
+    "earthy": "大地色",
+    "monochrome": "单色层次",
+    "complementary": "互补色",
+    "neon": "霓虹",
+    "jewel": "宝石色",
+    "metallic": "金属材质",
+    "seasonal": "主题季节色"
+  },
+  "categories": {
+    "cute": {
+      "label": "可爱治愈",
+      "style_ids": [
+        "dreamy_fairytale",
+        "korean_healing",
+        "cream_macaron",
+        "cartoon_3d",
+        "japanese_kawaii",
+        "enchanted_fantasy",
+        "plush_toy",
+        "cute_doodle"
+      ]
+    },
+    "street": {
+      "label": "潮流街头",
+      "style_ids": [
+        "punk_street",
+        "cyberpunk",
+        "y2k",
+        "graffiti",
+        "american_pop",
+        "maximalist",
+        "vaporwave",
+        "sweet_cool"
+      ]
+    },
+    "vintage": {
+      "label": "复古年代",
+      "style_ids": [
+        "american_vintage",
+        "retro_70s",
+        "victorian_vintage",
+        "dark_academia",
+        "vintage_collage",
+        "retro_poster",
+        "botanical_specimen",
+        "western_vintage"
+      ]
+    },
+    "art": {
+      "label": "艺术图形",
+      "style_ids": [
+        "watercolor",
+        "oil_painting",
+        "minimal_line",
+        "ukiyoe",
+        "american_comic",
+        "geometric_abstract",
+        "printmaking",
+        "surrealism",
+        "botanical_nature"
+      ]
+    },
+    "nature": {
+      "label": "自然奇幻",
+      "style_ids": [
+        "cosmic_galaxy",
+        "bohemian",
+        "scandinavian_illustration",
+        "ocean_dream",
+        "enchanted_forest",
+        "celestial",
+        "tropical_botanical"
+      ]
+    },
+    "craft": {
+      "label": "材质装饰",
+      "style_ids": [
+        "luxury_gold",
+        "gothic_dark",
+        "art_nouveau",
+        "embossed_engraving",
+        "holographic",
+        "marble",
+        "glass_art",
+        "clay_art",
+        "pixel_art",
+        "european_ornamental"
+      ]
+    }
+  },
+  "styles": {
+    "dreamy_fairytale": {
+      "id": "dreamy_fairytale",
+      "label": "梦幻童话风",
+      "english": "Dreamy Fairytale",
+      "category": "cute",
+      "visual": "轻盈绘本叙事、柔雾微光",
+      "subject": "主体成为温柔故事主角，轮廓完整",
+      "composition": "纵向舞台，焦点居中下方，节点错落",
+      "line": "柔细手绘边，局部发光",
+      "material": "薄纱、雾面纸、透明叠色",
+      "motifs": "星尘、弯月、微型建筑、飘带",
+      "density": "中等，焦点清楚且有呼吸空间",
+      "palette_directions": [
+        "粉彩",
+        "清透冷调",
+        "暖色互补"
+      ],
+      "prompt": "细线勾边、柔雾叠色和星尘小场景，主角居中下方，背景轻盈连续。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "celestial"
+      }
+    },
+    "korean_healing": {
+      "id": "korean_healing",
+      "label": "韩系治愈风",
+      "english": "Korean Healing",
+      "category": "cute",
+      "visual": "克制干净的日常治愈插画",
+      "subject": "圆润剪影、温和神态或静物姿态",
+      "composition": "留白框景配小焦点，轻注释可选",
+      "line": "简洁均匀细线，少而准",
+      "material": "淡彩铅、磨砂纸、哑光墨",
+      "motifs": "便签、咖啡杯、小花、软云",
+      "density": "低到中，空间整洁",
+      "palette_directions": [
+        "奶油暖调",
+        "淡雾冷调",
+        "灰彩"
+      ],
+      "prompt": "圆润简洁剪影、稀疏细线与哑光淡彩，小焦点配整洁留白和手帐小物。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "handmade_soft"
+      }
+    },
+    "cream_macaron": {
+      "id": "cream_macaron",
+      "label": "奶油马卡龙风",
+      "english": "Cream Macaron",
+      "category": "cute",
+      "visual": "奶油触感与轻甜气氛",
+      "subject": "圆角造型、软边阴影、细腻层次",
+      "composition": "单主体配弧形柔边饰",
+      "line": "圆滑短线，避免锐角",
+      "material": "奶油霜、粉蜡笔、软陶哑光",
+      "motifs": "糖霜云、奶油花、缎带结",
+      "density": "中低，点缀靠近主体",
+      "palette_directions": [
+        "奶油粉彩",
+        "薄荷冷暖",
+        "柔和撞色"
+      ],
+      "prompt": "圆角造型、粉蜡笔软边和奶油霜质感，甜点式点缀环绕单一焦点。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "handmade_soft"
+      }
+    },
+    "cartoon_3d": {
+      "id": "cartoon_3d",
+      "label": "3D立体卡通风",
+      "english": "3D Cartoon",
+      "category": "cute",
+      "visual": "玩具动画般的立体体积",
+      "subject": "按任意主体适配卡通比例",
+      "composition": "前中后景分层，主物体居中",
+      "line": "平整边界，结构转折清楚",
+      "material": "软塑料、橡胶、布料或树脂",
+      "motifs": "柔软投影、圆高光、分层道具",
+      "density": "中等，装饰不遮轮廓",
+      "palette_directions": [
+        "玩具亮色",
+        "粉彩",
+        "高对比撞色"
+      ],
+      "prompt": "圆润体块、清晰前后景与柔和投影，材质按主体呈现，装饰不遮形。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "geometric"
+      }
+    },
+    "japanese_kawaii": {
+      "id": "japanese_kawaii",
+      "label": "日系可爱风",
+      "english": "Japanese Kawaii",
+      "category": "cute",
+      "visual": "图形化可爱角色与亲和表情",
+      "subject": "主体角色化但保留关键特征",
+      "composition": "主角色最大，小图标规律环绕",
+      "line": "圆头短线，表情线清楚",
+      "material": "平涂色块、彩铅纸、少量亮面",
+      "motifs": "星星、花朵、爱心、糖果符号",
+      "density": "中等，重复符号有节奏",
+      "palette_directions": [
+        "糖果粉彩",
+        "蓝绿亮色",
+        "暖色组合"
+      ],
+      "prompt": "简洁表情、平涂短线和规律小图标；主角最大，装饰留出辨识间隔。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "handmade_soft"
+      }
+    },
+    "enchanted_fantasy": {
+      "id": "enchanted_fantasy",
+      "label": "梦幻仙境风",
+      "english": "Enchanted Fantasy",
+      "category": "cute",
+      "visual": "奇异生灵与发光景物构成舞台",
+      "subject": "主体完整置于幻想焦点",
+      "composition": "纵深入口或光路引向主角",
+      "line": "细线与发光边缘交替",
+      "material": "薄雾、琉璃微光、细织纹",
+      "motifs": "水晶、悬浮花瓣、光门、尘点",
+      "density": "中高，特效向焦点收束",
+      "palette_directions": [
+        "宝石冷暖",
+        "星光粉彩",
+        "互补光"
+      ],
+      "prompt": "光门与雾层建立纵深，发光细边围绕主角，水晶装饰集中在焦点。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "celestial"
+      }
+    },
+    "plush_toy": {
+      "id": "plush_toy",
+      "label": "毛绒玩具风",
+      "english": "Plush Toy Style",
+      "category": "cute",
+      "visual": "纤维触感与软团造型",
+      "subject": "主体转为玩偶但保留识别点",
+      "composition": "近景单体或小组，轮廓不遮挡",
+      "line": "短绒边、可见针脚",
+      "material": "绒毛、棉布、针织、填充体积",
+      "motifs": "布标、缝线、纽扣、软填充",
+      "density": "中等，纹理密而外形简洁",
+      "palette_directions": [
+        "暖绒配色",
+        "冷色毛毡",
+        "拼布"
+      ],
+      "prompt": "短绒纤维、针脚和填充体积清楚，主体易辨，布标和纽扣少量点缀。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "handmade_soft"
+      }
+    },
+    "cute_doodle": {
+      "id": "cute_doodle",
+      "label": "手绘涂鸦萌系风",
+      "english": "Cute Doodle",
+      "category": "cute",
+      "visual": "轻松萌系手绘符号",
+      "subject": "主体带俏皮动作或表情细节",
+      "composition": "中心角色配环绕涂鸦",
+      "line": "颤动手绘线，粗细自然",
+      "material": "记号笔、蜡笔、粗纸颗粒",
+      "motifs": "笑脸、箭头、短线、星点",
+      "density": "中高，符号成组不压主角",
+      "palette_directions": [
+        "荧光点色",
+        "粉彩",
+        "单色笔触"
+      ],
+      "prompt": "记号笔颤线和蜡笔颗粒；角色居中，星点箭头组成轻快群组。",
+      "diversity": {
+        "composition": "rounded",
+        "line": "cute",
+        "material": "cute",
+        "ornament": "handmade_soft"
+      }
+    },
+    "punk_street": {
+      "id": "punk_street",
+      "label": "朋克街头风",
+      "english": "Punk Street",
+      "category": "street",
+      "visual": "反叛拼贴与粗粝态度",
+      "subject": "主体以强剪影和不规则切口突出",
+      "composition": "斜向拼贴，破损边与明确主次",
+      "line": "粗黑线、撕边、锐角标记",
+      "material": "复印网点、旧纸、磨损涂层",
+      "motifs": "安全别针、撕纸、警示条",
+      "density": "高，集中边缘和次级区",
+      "palette_directions": [
+        "黑白撞色",
+        "冷暖互斥",
+        "荧光点色"
+      ],
+      "prompt": "粗黑轮廓、撕纸切口和复印网点；主体压住斜向层次，警示装饰克制。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "graphic_print"
+      }
+    },
+    "cyberpunk": {
+      "id": "cyberpunk",
+      "label": "赛博朋克风",
+      "english": "Cyberpunk",
+      "category": "street",
+      "visual": "未来城市电子街景与光源",
+      "subject": "主体由轮廓灯和机械细节分离",
+      "composition": "纵深透视，导视线汇聚焦点",
+      "line": "硬边细线、线路、高反差轮廓",
+      "material": "湿润金属、玻璃反光、电子屏",
+      "motifs": "电路、灯牌、城市标识、扫描线",
+      "density": "中高，按远近分组",
+      "palette_directions": [
+        "冷霓虹",
+        "暖霓虹",
+        "互补电光"
+      ],
+      "prompt": "线路细节、硬质反光和纵深导视；霓虹边缘提亮主体，屏幕细节分层。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "tech_light"
+      }
+    },
+    "y2k": {
+      "id": "y2k",
+      "label": "Y2K 千禧潮流风",
+      "english": "Y2K Aesthetic",
+      "category": "street",
+      "visual": "千禧科技与金属糖果图形",
+      "subject": "主体融入未来符号但清楚",
+      "composition": "主体与泡泡字、轨道形成节拍",
+      "line": "流线外轮廓、几何闪光",
+      "material": "镀铬塑料、透明树脂、数码渐变",
+      "motifs": "星轨、泡泡、金属球、科技贴纸",
+      "density": "中高，保留大形状",
+      "palette_directions": [
+        "彩虹渐变",
+        "冷银暖色",
+        "糖果撞色"
+      ],
+      "prompt": "流线剪影、镀铬泡泡和透明树脂反光；主体与轨道形成鲜明节拍。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "graphic_print"
+      }
+    },
+    "graffiti": {
+      "id": "graffiti",
+      "label": "街头涂鸦风",
+      "english": "Graffiti Art",
+      "category": "street",
+      "visual": "喷漆标记与街墙笔触",
+      "subject": "主体用喷涂轮廓或模板剪影",
+      "composition": "大字形与主体穿插但层级清楚",
+      "line": "喷漆飞边、粗线、模板边",
+      "material": "墙面颗粒、喷雾、滴漆",
+      "motifs": "箭头、标签、喷点、滚刷块",
+      "density": "高，留主体四周间隔",
+      "palette_directions": [
+        "喷漆互补",
+        "强单色",
+        "霓虹"
+      ],
+      "prompt": "粗轮廓、滴漆和墙面颗粒；主体与字形交错分层，飞点集中外围。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "graphic_print"
+      }
+    },
+    "american_pop": {
+      "id": "american_pop",
+      "label": "美式波普风",
+      "english": "American Pop Art",
+      "category": "street",
+      "visual": "商业印刷冲击与重复符号",
+      "subject": "主体用大胆外轮廓和平面色区",
+      "composition": "中心大主体配画格或放射背景",
+      "line": "粗黑线、网点、硬边切色",
+      "material": "丝网墨层、印刷网点",
+      "motifs": "放射线、图章、重复符号",
+      "density": "中高，主体大于装饰",
+      "palette_directions": [
+        "高饱和互补",
+        "原色节奏",
+        "限色版"
+      ],
+      "prompt": "粗黑轮廓、网点和硬切色块；主角居中，重复符号形成广告冲击。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "graphic_print"
+      }
+    },
+    "maximalist": {
+      "id": "maximalist",
+      "label": "极繁主义风",
+      "english": "Maximalist Style",
+      "category": "street",
+      "visual": "丰富图案层叠但有序",
+      "subject": "主体保持最大尺度和对比",
+      "composition": "焦点外包多圈纹样和次级信息",
+      "line": "混合线粗细，重复边饰组织",
+      "material": "刺绣、印花、金属、纸纹",
+      "motifs": "植物、徽章、花饰、纹样群",
+      "density": "高，分层环绕而非均匀堆满",
+      "palette_directions": [
+        "多色拼接",
+        "复古饱和",
+        "同色繁饰"
+      ],
+      "prompt": "主体居中并由多层纹样环绕；混合材质和线粗细，主次清楚。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "painterly"
+      }
+    },
+    "vaporwave": {
+      "id": "vaporwave",
+      "label": "蒸汽波风",
+      "english": "Vaporwave",
+      "category": "street",
+      "visual": "复古数字梦境与电子怀旧",
+      "subject": "主体与古典或数码物件错位",
+      "composition": "对称舞台、色带或透视网格",
+      "line": "细轮廓线、模拟偏移边",
+      "material": "塑料反光、扫描线、渐变雾面",
+      "motifs": "日落盘、网格、古典像、数字碎片",
+      "density": "中等，图形节奏明显",
+      "palette_directions": [
+        "冷粉渐变",
+        "暖霞",
+        "青紫互补"
+      ],
+      "prompt": "日落圆盘、透视网格和扫描偏移；主体浮现于复古数字空间。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "celestial"
+      }
+    },
+    "sweet_cool": {
+      "id": "sweet_cool",
+      "label": "甜酷少女风",
+      "english": "Sweet & Cool",
+      "category": "street",
+      "visual": "甜美元素与利落态度并置",
+      "subject": "主体兼具柔软轮廓和锐利配件",
+      "composition": "主角居中，软形与斜切对照",
+      "line": "圆润主线配尖锐短线",
+      "material": "亮面漆、织物贴布、细闪",
+      "motifs": "缎带、金属扣、星点、贴纸",
+      "density": "中等，甜酷两侧平衡",
+      "palette_directions": [
+        "柔粉冷硬",
+        "黑白点亮",
+        "糖果撞色"
+      ],
+      "prompt": "圆润主体与锐角贴纸对照；亮面配件和织物纹理轻盈分组。",
+      "diversity": {
+        "composition": "graphic",
+        "line": "street",
+        "material": "street",
+        "ornament": "painterly"
+      }
+    },
+    "american_vintage": {
+      "id": "american_vintage",
+      "label": "美式复古风",
+      "english": "American Vintage",
+      "category": "vintage",
+      "visual": "旧广告与公路文化商业图案",
+      "subject": "主体呈手绘招贴式完整剪影",
+      "composition": "徽章、拱形标题、辅助字分层",
+      "line": "粗细墨线、做旧边缘",
+      "material": "旧纸、褪色墨层、丝网颗粒",
+      "motifs": "盾牌、星纹、路牌、徽记",
+      "density": "中等，形成徽章结构",
+      "palette_directions": [
+        "土色暖调",
+        "褪色冷色",
+        "复古原色"
+      ],
+      "prompt": "粗墨线、旧纸颗粒和徽章层级；主体完整居中，文字清楚分层。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "vintage_ephemera"
+      }
+    },
+    "retro_70s": {
+      "id": "retro_70s",
+      "label": "70年代复古风",
+      "english": "70s Retro",
+      "category": "vintage",
+      "visual": "波浪字形与柔软几何节奏",
+      "subject": "主体与弯曲图形共享节奏",
+      "composition": "拱形堆叠、波浪分区和圆弧层叠",
+      "line": "粗圆线、柔和重复曲线",
+      "material": "哑光印刷、纸张颗粒",
+      "motifs": "太阳弧、花朵、波浪带",
+      "density": "中等，大色块有节奏",
+      "palette_directions": [
+        "暖泥土",
+        "复古冷暖",
+        "奶油互补"
+      ],
+      "prompt": "拱形波浪、圆弧层叠和纸面颗粒；主体嵌入有节奏的大色区。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "vintage_ephemera"
+      }
+    },
+    "victorian_vintage": {
+      "id": "victorian_vintage",
+      "label": "维多利亚复古风",
+      "english": "Victorian Vintage",
+      "category": "vintage",
+      "visual": "精细花边与古典版式",
+      "subject": "主体获典雅框景和纹章细节",
+      "composition": "居中肖像配边饰、卷轴标题",
+      "line": "细钢笔线、对称纹边",
+      "material": "压纹纸、古铜墨、织物纹理",
+      "motifs": "卷叶、花冠、框饰、徽章",
+      "density": "高，边框繁饰中心清楚",
+      "palette_directions": [
+        "宝石深色",
+        "旧纸淡色",
+        "古典互补"
+      ],
+      "prompt": "细钢笔线、卷叶边饰和压纹纸感；主体清楚，繁饰集中边缘。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "ornamental_frame"
+      }
+    },
+    "dark_academia": {
+      "id": "dark_academia",
+      "label": "学院复古风",
+      "english": "Dark Academia",
+      "category": "vintage",
+      "visual": "学术藏书与沉静古典物件",
+      "subject": "主体融入书页、标本或旧建筑",
+      "composition": "纵向书架层次与阅读顺序",
+      "line": "钢笔细线、蚀刻阴影",
+      "material": "旧书布面、羊皮纸、木纹",
+      "motifs": "书页、卷轴、蜡封、植物标本",
+      "density": "中高，暗部留层次",
+      "palette_directions": [
+        "墨绿暖棕",
+        "石板冷调",
+        "古纸中性"
+      ],
+      "prompt": "蚀刻细线、旧书和羊皮纸；纵向书页层次引导视线落于主体。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "vintage_ephemera"
+      }
+    },
+    "vintage_collage": {
+      "id": "vintage_collage",
+      "label": "复古拼贴风",
+      "english": "Vintage Collage",
+      "category": "vintage",
+      "visual": "旧印刷物与手撕影像层叠",
+      "subject": "主体为最大可辨剪贴单元",
+      "composition": "错位剪纸、邮票和图像块分层",
+      "line": "手撕边、套色偏移",
+      "material": "旧纸纤维、胶片颗粒、干胶",
+      "motifs": "票券、邮戳、纸胶带、标签",
+      "density": "高，按纸片分组",
+      "palette_directions": [
+        "暖旧纸",
+        "蓝绿褪色",
+        "复古撞色"
+      ],
+      "prompt": "手撕纸边、邮戳和套色偏移分层；最大主体清晰，票券承接节奏。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "vintage_ephemera"
+      }
+    },
+    "retro_poster": {
+      "id": "retro_poster",
+      "label": "复古海报风",
+      "english": "Retro Poster",
+      "category": "vintage",
+      "visual": "清楚标题层级的年代招贴",
+      "subject": "主体插画与文字共同为焦点",
+      "composition": "标题、主插画和小字分层",
+      "line": "粗字形、干净外轮廓",
+      "material": "丝网印刷、旧纸、少量网点",
+      "motifs": "放射构图、边框章、短标语",
+      "density": "中等，文字主体分区",
+      "palette_directions": [
+        "褪色原色",
+        "柔和补色",
+        "暖纸冷色"
+      ],
+      "prompt": "标题与主插画分层，粗字形、旧纸颗粒和丝印网点形成阅读顺序。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "vintage_ephemera"
+      }
+    },
+    "botanical_specimen": {
+      "id": "botanical_specimen",
+      "label": "复古植物标本风",
+      "english": "Vintage Botanical",
+      "category": "vintage",
+      "visual": "科学图鉴式精细观察",
+      "subject": "单体标本保留结构和细节",
+      "composition": "标本配编号标签与注释区",
+      "line": "纤细蚀刻线、精确结构线",
+      "material": "棉纸、淡墨、压花痕迹",
+      "motifs": "编号、细引线、标本标签",
+      "density": "中高，背景克制",
+      "palette_directions": [
+        "植物本色",
+        "古纸褐绿",
+        "冷调标本色"
+      ],
+      "prompt": "蚀刻细线和棉纸肌理；主体单体完整，编号标签和引线克制可读。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "botanical"
+      }
+    },
+    "western_vintage": {
+      "id": "western_vintage",
+      "label": "美式西部风",
+      "english": "Western Vintage",
+      "category": "vintage",
+      "visual": "旷野公路与木刻招贴符号",
+      "subject": "主体以风尘感剪影突出",
+      "composition": "横向地平线配竖向主角和徽章",
+      "line": "木刻粗线、磨损套印",
+      "material": "皮革、旧木、粗纸、尘土",
+      "motifs": "马具、仙人掌、星章、日落",
+      "density": "中等，地平线清楚",
+      "palette_directions": [
+        "沙土暖调",
+        "尘蓝冷调",
+        "日落互补"
+      ],
+      "prompt": "木刻粗线、皮革木纹和尘土颗粒；地平线承托主体与徽章。",
+      "diversity": {
+        "composition": "framed",
+        "line": "vintage",
+        "material": "vintage",
+        "ornament": "vintage_ephemera"
+      }
+    },
+    "watercolor": {
+      "id": "watercolor",
+      "label": "水彩手绘风",
+      "english": "Watercolor Art",
+      "category": "art",
+      "visual": "透明水痕与纸上颜色流动",
+      "subject": "主体轮廓可辨，内部以水彩塑形",
+      "composition": "中心主体融入松散水洗背景",
+      "line": "湿画边缘与干笔细线交替",
+      "material": "棉纸纤维、颜料晕染、叠色",
+      "motifs": "水渍、飞溅、叶片、柔光斑",
+      "density": "中等，背景比主体松散",
+      "palette_directions": [
+        "透明冷色",
+        "柔暖水洗",
+        "互补点染"
+      ],
+      "prompt": "湿画晕染、棉纸纤维与干笔细线并用；主体完整，水洗背景向外延展。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "water_flow"
+      }
+    },
+    "oil_painting": {
+      "id": "oil_painting",
+      "label": "油画艺术风",
+      "english": "Oil Painting",
+      "category": "art",
+      "visual": "厚涂笔触与明暗塑形",
+      "subject": "主体由可见笔触塑造体积",
+      "composition": "主体聚焦，背景大笔触承托",
+      "line": "短促堆叠笔触、轮廓转折",
+      "material": "油彩厚涂、画布纹路、局部光泽",
+      "motifs": "刮刀痕、明暗面、色块交界",
+      "density": "高，细节集中主体",
+      "palette_directions": [
+        "古典暖光",
+        "冷调厚涂",
+        "高对比色面"
+      ],
+      "prompt": "画布纹路、刮刀笔触和明暗塑形清楚；主体细节集中，背景大笔触承托。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "painterly"
+      }
+    },
+    "minimal_line": {
+      "id": "minimal_line",
+      "label": "极简线条风",
+      "english": "Minimalist Line Art",
+      "category": "art",
+      "visual": "少量线条保留关键轮廓",
+      "subject": "主体提炼为高辨识线稿",
+      "composition": "单焦点偏置，大面积净背景",
+      "line": "连续单线、留白断线、均匀细线",
+      "material": "平整纸感、低纹理哑光",
+      "motifs": "少量圆点、短弧、小标记",
+      "density": "极低，删去装饰噪声",
+      "palette_directions": [
+        "单色线",
+        "浅底对比",
+        "一点强调色"
+      ],
+      "prompt": "只留主体关键轮廓与少量断线；偏置单焦点，大面积哑光留白。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "minimal_mark"
+      }
+    },
+    "ukiyoe": {
+      "id": "ukiyoe",
+      "label": "日系浮世绘风",
+      "english": "Japanese Ukiyo-e",
+      "category": "art",
+      "visual": "木版画平面层叠与浪形构成",
+      "subject": "主体用图形轮廓和装饰姿态",
+      "composition": "大形状分层、斜向动势和切景",
+      "line": "粗黑版线、平面套色",
+      "material": "和纸纤维、木刻刀痕、套色偏移",
+      "motifs": "云纹、浪纹、扇面、花枝",
+      "density": "中高，图样分区明确",
+      "palette_directions": [
+        "平涂原色",
+        "海色对比",
+        "和纸淡彩"
+      ],
+      "prompt": "粗黑版线、平涂套色与和纸纤维；云浪动势包围主体并明确分区。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "water_flow"
+      }
+    },
+    "american_comic": {
+      "id": "american_comic",
+      "label": "美式漫画风",
+      "english": "American Comic",
+      "category": "art",
+      "visual": "高张力漫画分镜与动作符号",
+      "subject": "夸张动作、清楚脸部和粗轮廓",
+      "composition": "分格或放射焦点，动作线引导",
+      "line": "粗外线、细内线、网点阴影",
+      "material": "墨线、网点纸、硬边色块",
+      "motifs": "爆框、速度线、拟声字、对白框",
+      "density": "高，按主辅画格分层",
+      "palette_directions": [
+        "高对比原色",
+        "冷暖动作色",
+        "单色网点"
+      ],
+      "prompt": "粗外线、网点阴影和速度线；主角最大，辅格和拟声元素不抢焦点。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "graphic_print"
+      }
+    },
+    "geometric_abstract": {
+      "id": "geometric_abstract",
+      "label": "几何抽象风",
+      "english": "Geometric Abstract",
+      "category": "art",
+      "visual": "抽象形体建立视觉秩序",
+      "subject": "主体拆成几何符号但留识别线索",
+      "composition": "网格、对称或节奏性错位",
+      "line": "硬边分区、精准直线和圆弧",
+      "material": "哑光色面、清晰边缘",
+      "motifs": "圆环、多边形、网格节点",
+      "density": "中等，大中小形体组织",
+      "palette_directions": [
+        "几何互补",
+        "邻近色带",
+        "单色层级"
+      ],
+      "prompt": "硬边形体、圆弧和网格节点建立秩序；主形体突出，色块有节奏。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "geometric"
+      }
+    },
+    "printmaking": {
+      "id": "printmaking",
+      "label": "版画艺术风",
+      "english": "Printmaking Art",
+      "category": "art",
+      "visual": "刀刻纹路与强烈黑白块面",
+      "subject": "主体用木刻或印章方式概括",
+      "composition": "版画框景、局部重复、粗块面对比",
+      "line": "刀痕排线、缺口边、粗黑轮廓",
+      "material": "粗纸、油墨压痕、套色偏移",
+      "motifs": "排线、印章边、重复小标记",
+      "density": "中高，刻线集中主体",
+      "palette_directions": [
+        "黑白刻印",
+        "限色套印",
+        "单色变奏"
+      ],
+      "prompt": "刀痕排线、油墨压痕与粗黑块面鲜明；主体刻线密集，背景有序。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "graphic_print"
+      }
+    },
+    "surrealism": {
+      "id": "surrealism",
+      "label": "超现实主义风",
+      "english": "Surrealism",
+      "category": "art",
+      "visual": "梦境逻辑与不可能尺度",
+      "subject": "主体清晰但置入奇异场景",
+      "composition": "漂浮物、错位透视、尺度反差",
+      "line": "细轮廓配局部写实笔触",
+      "material": "光滑物件、雾面空间、梦境光影",
+      "motifs": "漂浮物、门洞空间、双重影像",
+      "density": "中高，意象集中成叙事",
+      "palette_directions": [
+        "梦境冷暖",
+        "柔和超现实",
+        "高反差"
+      ],
+      "prompt": "尺度错置、漂浮物和异常透视围绕主体；细轮廓与局部写实形成奇异叙事。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "painterly"
+      }
+    },
+    "botanical_nature": {
+      "id": "botanical_nature",
+      "label": "森林自然风",
+      "english": "Botanical Nature",
+      "category": "art",
+      "visual": "植物结构与自然环境观察",
+      "subject": "自然主体结构真实而细节可辨",
+      "composition": "枝叶、岩石、林径构成纵深框景",
+      "line": "自然曲线、叶脉线、细致边缘",
+      "material": "纸面水彩、叶片哑光、木纹",
+      "motifs": "枝蔓、孢子、树影、种荚",
+      "density": "中高，主体清楚背景分层",
+      "palette_directions": [
+        "森林冷绿",
+        "暖地色",
+        "清新互补"
+      ],
+      "prompt": "叶脉线、树影和林径建立纵深；主体细致，枝蔓不遮轮廓。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "art",
+        "material": "art",
+        "ornament": "botanical"
+      }
+    },
+    "cosmic_galaxy": {
+      "id": "cosmic_galaxy",
+      "label": "星空宇宙风",
+      "english": "Cosmic Galaxy",
+      "category": "nature",
+      "visual": "深空层次与天体尺度",
+      "subject": "主体轮廓明确并置于宇宙深度",
+      "composition": "星云弧线包围主体，远近天体分层",
+      "line": "细星线、轨道线、柔光边",
+      "material": "星尘、气体云、玻璃星体",
+      "motifs": "星群、行星环、彗尾、坐标点",
+      "density": "中等，中心清楚外围稀疏",
+      "palette_directions": [
+        "深空冷色",
+        "星云暖色",
+        "互补辉光"
+      ],
+      "prompt": "轨道线、星尘层和远近天体围绕主体；深空层次由中心向外延展。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "celestial"
+      }
+    },
+    "bohemian": {
+      "id": "bohemian",
+      "label": "波西米亚风",
+      "english": "Bohemian Style",
+      "category": "nature",
+      "visual": "手工编织和自由植物组合",
+      "subject": "主体融入松弛民艺图案",
+      "composition": "流动对称、串珠与枝形环绕",
+      "line": "手绘曲线、编织重复线",
+      "material": "纺织、流苏、陶土、旧布纹",
+      "motifs": "羽饰、叶片、串珠、编织结",
+      "density": "中高，装饰有节奏",
+      "palette_directions": [
+        "大地暖色",
+        "植物冷绿",
+        "明亮编织色"
+      ],
+      "prompt": "编织线、流苏和植物曲线环绕主体；手作纹理丰富而节奏松弛。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "botanical"
+      }
+    },
+    "scandinavian_illustration": {
+      "id": "scandinavian_illustration",
+      "label": "北欧插画风",
+      "english": "Scandinavian Illustration",
+      "category": "nature",
+      "visual": "清晰图形与舒适自然叙事",
+      "subject": "主体简化轮廓但比例亲和",
+      "composition": "平衡留白、居中或稳重错位",
+      "line": "简洁线条和圆角几何",
+      "material": "哑光纸、低纹理平涂",
+      "motifs": "小树、山丘、云朵、几何花",
+      "density": "低到中，重复形状有序",
+      "palette_directions": [
+        "北欧淡彩",
+        "暖木中性",
+        "清爽对比"
+      ],
+      "prompt": "简化自然轮廓、圆角平涂与有序留白；小型自然符号平衡分布。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "geometric"
+      }
+    },
+    "ocean_dream": {
+      "id": "ocean_dream",
+      "label": "海洋梦境风",
+      "english": "Ocean Dream",
+      "category": "nature",
+      "visual": "水下流动与柔和光束叙事",
+      "subject": "主体受海流引导但仍完整",
+      "composition": "海流弧线汇聚主体，纵深层叠",
+      "line": "柔性流线、泡沫细点",
+      "material": "水波折射、珍珠光、透明叠层",
+      "motifs": "水母、海藻、气泡、贝壳光点",
+      "density": "中高，流动方向明确",
+      "palette_directions": [
+        "深海冷色",
+        "浅海透明色",
+        "珊瑚对比"
+      ],
+      "prompt": "流线海流、折射光束和透明叠层引向主体；海藻泡沫按景深分布。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "water_flow"
+      }
+    },
+    "enchanted_forest": {
+      "id": "enchanted_forest",
+      "label": "魔法森林风",
+      "english": "Enchanted Forest",
+      "category": "nature",
+      "visual": "树冠深处的神秘自然叙事",
+      "subject": "主体作为林间生灵或景物焦点",
+      "composition": "林木纵深、枝叶拱门与路径引导",
+      "line": "细枝线、局部发光描边",
+      "material": "苔藓、树皮、薄雾、荧光孢子",
+      "motifs": "蘑菇、萤火虫、藤蔓、古树纹",
+      "density": "中高，前中后景分明",
+      "palette_directions": [
+        "林地暗亮",
+        "雾冷色",
+        "暖光点色"
+      ],
+      "prompt": "枝叶拱门和林径建立纵深；苔藓薄雾托起主角，萤火光点集中焦点。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "botanical"
+      }
+    },
+    "celestial": {
+      "id": "celestial",
+      "label": "神秘星月风",
+      "english": "Celestial Style",
+      "category": "nature",
+      "visual": "占星符号与月相仪式结构",
+      "subject": "主体置入星盘或月相中心",
+      "composition": "同心轨道、月相环与中心徽章",
+      "line": "细弧线和圆规式轨道",
+      "material": "压印纸、磨砂金属、微闪粒子",
+      "motifs": "月相、星盘、星座连线、日月符号",
+      "density": "中等，圆环有序中心突出",
+      "palette_directions": [
+        "夜空冷色",
+        "月光浅色",
+        "金属对比"
+      ],
+      "prompt": "同心轨道、月相环和细弧线组织主体；星座符号稀疏对称。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "celestial"
+      }
+    },
+    "tropical_botanical": {
+      "id": "tropical_botanical",
+      "label": "热带植物风",
+      "english": "Tropical Botanical",
+      "category": "nature",
+      "visual": "巨大叶形与热带花果层叠",
+      "subject": "主体与叶片形成清楚前后关系",
+      "composition": "大叶斜向框景，花果点亮中心",
+      "line": "粗叶脉、剪影、自由曲线",
+      "material": "湿润叶面、纸纹、亮面果皮",
+      "motifs": "龟背叶、棕榈、兰花、果实",
+      "density": "中高，叶片饱满焦点完整",
+      "palette_directions": [
+        "热带暖冷",
+        "浓郁绿系",
+        "花果亮色"
+      ],
+      "prompt": "大叶剪影和清晰叶脉斜向框景；花果聚于主体周边，层次饱满。",
+      "diversity": {
+        "composition": "depth",
+        "line": "nature",
+        "material": "nature",
+        "ornament": "botanical"
+      }
+    },
+    "luxury_gold": {
+      "id": "luxury_gold",
+      "label": "轻奢鎏金风",
+      "english": "Luxury Gold Foil",
+      "category": "craft",
+      "visual": "克制金属线饰与高级留白",
+      "subject": "主体简洁轮廓配精致细节",
+      "composition": "对称中心或偏心，边饰稀疏",
+      "line": "细金属线、精准边缘",
+      "material": "烫箔、压印纸、金属光泽",
+      "motifs": "细框、徽章、珍珠点饰",
+      "density": "低到中，细节聚焦轮廓",
+      "palette_directions": [
+        "金属冷暖",
+        "黑白留白",
+        "宝石色"
+      ],
+      "prompt": "细金属线和压印纸感精致克制；主体轮廓清楚，高光集中。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "ornamental_frame"
+      }
+    },
+    "gothic_dark": {
+      "id": "gothic_dark",
+      "label": "哥特暗黑风",
+      "english": "Gothic Dark",
+      "category": "craft",
+      "visual": "尖拱、阴影与神秘图腾",
+      "subject": "主体具雕塑剪影与庄重姿态",
+      "composition": "尖拱框景、垂直轴线和高低对照",
+      "line": "锐利尖拱线、细密暗纹",
+      "material": "旧石、黑纱、暗金属与蜡光",
+      "motifs": "荆棘、玫瑰窗、古典纹章",
+      "density": "高，避开主体轮廓",
+      "palette_directions": [
+        "深宝石色",
+        "黑白对比",
+        "冷银色"
+      ],
+      "prompt": "尖拱轴线、荆棘纹与石刻阴影围绕主体；暗部有层次不糊。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "ornamental_frame"
+      }
+    },
+    "art_nouveau": {
+      "id": "art_nouveau",
+      "label": "新艺术装饰风",
+      "english": "Art Nouveau",
+      "category": "craft",
+      "visual": "植物长曲线与装饰性姿态",
+      "subject": "主体融入自然延展线条",
+      "composition": "连续边框曲线环绕中心",
+      "line": "长曲线、流线边、细轮廓",
+      "material": "彩绘玻璃、珐琅、印刷纸",
+      "motifs": "藤蔓、花冠、昆虫、卷边",
+      "density": "高，曲线包裹焦点",
+      "palette_directions": [
+        "宝石玻璃",
+        "植物柔色",
+        "暖冷对照"
+      ],
+      "prompt": "植物长曲线、花冠和珐琅色面围绕主体；连续边饰优雅不模糊主形。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "ornamental_frame"
+      }
+    },
+    "embossed_engraving": {
+      "id": "embossed_engraving",
+      "label": "浮雕雕刻风",
+      "english": "Embossed Engraving",
+      "category": "craft",
+      "visual": "凹凸雕纹与刻痕塑形",
+      "subject": "主体以浅浮雕或深雕表现",
+      "composition": "中心凸起主体配刻线阴影",
+      "line": "雕刻排线、切面转折、深浅边",
+      "material": "浮雕纸、石膏、金属或木雕",
+      "motifs": "凹槽、刻纹、层级边饰",
+      "density": "高，纹理顺体块排列",
+      "palette_directions": [
+        "石刻单色",
+        "金属暖色",
+        "彩色浮雕"
+      ],
+      "prompt": "刻线排纹、深浅凹槽和层叠体块塑造主体；纹理顺形而不平铺。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "ornamental_frame"
+      }
+    },
+    "holographic": {
+      "id": "holographic",
+      "label": "镭射幻彩风",
+      "english": "Holographic Style",
+      "category": "craft",
+      "visual": "随角度变化的光学薄膜",
+      "subject": "主体以虹彩边与哑光核心分离",
+      "composition": "主体居中，光带斜向掠过",
+      "line": "反射细边、折射分色、硬轮廓",
+      "material": "虹彩薄膜、透明塑料、镜面碎光",
+      "motifs": "棱镜、光栅、偏振亮带",
+      "density": "中等，少量大光带突出",
+      "palette_directions": [
+        "冷虹彩",
+        "暖虹彩",
+        "彩色偏振"
+      ],
+      "prompt": "虹彩薄膜、棱镜折射和斜向光带围绕主体；核心轮廓清楚。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "tech_light"
+      }
+    },
+    "marble": {
+      "id": "marble",
+      "label": "大理石纹理风",
+      "english": "Marble Texture",
+      "category": "craft",
+      "visual": "天然石纹脉络和抛光层次",
+      "subject": "主体材料化但形体可辨",
+      "composition": "石纹作底纹，主体以纹路方向区分",
+      "line": "矿物细脉、自然裂纹和柔边",
+      "material": "大理石、玉石、磨砂石材",
+      "motifs": "矿物脉、晶点、切面光斑",
+      "density": "中等，纹路避开细部",
+      "palette_directions": [
+        "冷石纹",
+        "暖矿脉",
+        "双色玉石"
+      ],
+      "prompt": "矿物细脉与抛光切面包裹主体；纹路顺形流动，背景疏密变化。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "water_flow"
+      }
+    },
+    "glass_art": {
+      "id": "glass_art",
+      "label": "透明玻璃风",
+      "english": "Glass Art",
+      "category": "craft",
+      "visual": "透明材质叠色与清澈折射",
+      "subject": "主体以玻璃轮廓和内部反射呈现",
+      "composition": "透明形体互叠，焦点边界完整",
+      "line": "折射边、清晰高光、细描边",
+      "material": "吹制玻璃、水晶、透明树脂",
+      "motifs": "气泡、棱面、透光彩影",
+      "density": "中等，光学细节不盖主体",
+      "palette_directions": [
+        "冰透冷色",
+        "暖玻璃",
+        "彩色折射"
+      ],
+      "prompt": "透明叠层、折射边和高光塑造主体；气泡彩影点缀但不削弱轮廓。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "tech_light"
+      }
+    },
+    "clay_art": {
+      "id": "clay_art",
+      "label": "黏土手办风",
+      "english": "Clay Art",
+      "category": "craft",
+      "visual": "手工捏塑痕迹与软体积",
+      "subject": "主体由软陶造型和手作细节构成",
+      "composition": "单体手办或小组摆件，前后分离",
+      "line": "略不规则软边、塑形切线",
+      "material": "软陶、哑光釉、工具压痕",
+      "motifs": "指纹、接缝、小配件、底座",
+      "density": "中等，体块鲜明",
+      "palette_directions": [
+        "软陶粉彩",
+        "明亮跳色",
+        "自然陶色"
+      ],
+      "prompt": "柔软塑形边、压痕与哑光釉感；主角体块饱满，配件自然。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "handmade_soft"
+      }
+    },
+    "pixel_art": {
+      "id": "pixel_art",
+      "label": "像素游戏风",
+      "english": "Pixel Art",
+      "category": "craft",
+      "visual": "像素网格与有限色阶",
+      "subject": "主体以低分辨率轮廓保留关键特征",
+      "composition": "像素场景分层或角色居中",
+      "line": "方块边缘、阶梯线、有意限色",
+      "material": "像素块、复古屏幕颗粒",
+      "motifs": "心形图标、道具格、状态符号",
+      "density": "中等，像素尺度统一",
+      "palette_directions": [
+        "八位机限色",
+        "霓虹像素",
+        "冷暖对照"
+      ],
+      "prompt": "方块颗粒、阶梯轮廓和有限色阶；关键特征清楚，场景按网格分层。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "geometric"
+      }
+    },
+    "european_ornamental": {
+      "id": "european_ornamental",
+      "label": "欧式华丽装饰风",
+      "english": "European Ornamental",
+      "category": "craft",
+      "visual": "对称卷叶、徽章与建筑细节",
+      "subject": "主体置于典雅中心徽章",
+      "composition": "镜像装饰框围绕中心，轴线稳定",
+      "line": "卷叶线、对称框线、精细轮廓",
+      "material": "珐琅、雕花石材、压纹纸",
+      "motifs": "卷叶、花窗、盾徽、珍珠边",
+      "density": "高，边饰华丽中心清楚",
+      "palette_directions": [
+        "珐琅宝石色",
+        "旧纸古典色",
+        "清亮双色"
+      ],
+      "prompt": "镜像卷叶、花窗和徽章环绕主体；细线繁饰按边框分层。",
+      "diversity": {
+        "composition": "ornamental",
+        "line": "craft",
+        "material": "craft",
+        "ornament": "ornamental_frame"
+      }
+    }
+  },
+  "legacy_presets": {
+    "dark": "gothic_dark",
+    "manga": "american_comic",
+    "illustration": "american_pop",
+    "retro": "retro_poster",
+    "duo": "geometric_abstract"
+  },
+  "legacy_palette_defaults": {
     "dark": {
-      "label": "暗黑潮流",
-      "subject": "强调剪影与材质",
-      "layout": "badge",
-      "background": "深色纹理",
-      "palette": {
-        "primary": "#1D2028",
-        "secondary": "#674D52",
-        "accent": "#D5A85D"
-      },
-      "density": "中等，装饰环绕",
-      "texture": "硬边、局部金属质感",
-      "text": "短标题可选，与主体对齐"
+      "primary": "#1D2028",
+      "secondary": "#674D52",
+      "accent": "#D5A85D"
     },
     "manga": {
-      "label": "漫画拼贴",
-      "subject": "主角突出，分格引导",
-      "layout": "comic",
-      "background": "黑白分格和局部网点",
-      "palette": {
-        "primary": "#18191D",
-        "secondary": "#EEECEA",
-        "accent": "#CE473B"
-      },
-      "density": "中等，辅格承接动作",
-      "texture": "粗外线、细内线",
-      "text": "气泡和拟声字可选"
+      "primary": "#18191D",
+      "secondary": "#EEECEA",
+      "accent": "#CE473B"
     },
     "illustration": {
-      "label": "潮流商业插画",
-      "subject": "完整剪影和前后层次",
-      "layout": "lower",
-      "background": "连续色块与局部纹理",
-      "palette": {
-        "primary": "#176B67",
-        "secondary": "#353B64",
-        "accent": "#F0A95C"
-      },
-      "density": "中等，集中在焦点",
-      "texture": "清楚轮廓、分区纹理",
-      "text": "文字可选，留出主体轮廓"
+      "primary": "#176B67",
+      "secondary": "#353B64",
+      "accent": "#F0A95C"
     },
     "retro": {
-      "label": "复古海报",
-      "subject": "主题插画与标题分层",
-      "layout": "lower",
-      "background": "大色块、浅底纸纹理",
-      "palette": {
-        "primary": "#D9788A",
-        "secondary": "#287C78",
-        "accent": "#F2CF9B"
-      },
-      "density": "中低，装饰引导阅读",
-      "texture": "丝网印刷颗粒",
-      "text": "标题与辅助字层级清楚"
+      "primary": "#D9788A",
+      "secondary": "#287C78",
+      "accent": "#F2CF9B"
     },
     "duo": {
-      "label": "双色强视觉",
-      "subject": "大轮廓和强对比",
-      "layout": "lower",
-      "background": "两色之一作为整幅底色",
-      "palette": {
-        "primary": "#181A1E",
-        "secondary": "#F9D43B",
-        "accent": "#F9D43B"
-      },
-      "density": "低，保留大色块",
-      "texture": "干净的硬边",
-      "text": "可选短字，与主图同一重心"
+      "primary": "#181A1E",
+      "secondary": "#F9D43B",
+      "accent": "#F9D43B"
     }
   }
 }

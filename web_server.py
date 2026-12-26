@@ -42,7 +42,7 @@ import uvicorn
 from accounts import AccountStore, BEIJING, email_address, money, now, status as account_status
 from design_plans import (
     PRESETS as DESIGN_PRESETS, REFERENCE_VERSION, RULE_VERSION as DESIGN_RULE_VERSION,
-    compile_plan, digest as design_digest, options as design_options,
+    assign_batch_styles, compile_plan, digest as design_digest, options as design_options,
 )
 from ops.backup_gate import BackupGate, CaptureBusy
 
@@ -1506,9 +1506,12 @@ def _save_generation_record(folder, body, profile):
     reference = body.get("reference_record")
     if confirmed:
         snapshot = confirmed["snapshot"]
-        record = {key: snapshot[key] for key in ("raw_description", "send_description", "plan", "prompt",
-                                                  "rule_version", "preset_version", "model")}
-        record.update(fingerprint=confirmed["fingerprint"], batch_count=len(snapshot["references"]))
+        item = body.get("confirmed_design_item") or snapshot
+        record = {key: item[key] for key in ("raw_description", "send_description", "plan", "prompt")}
+        record.update(rule_version=item["rule_version"], preset_version=item["preset_version"],
+                      model=snapshot["model"], fingerprint=confirmed["fingerprint"],
+                      batch_count=len(snapshot["references"]),
+                      batch_style_assignment=body.get("batch_style_assignment"))
     else:
         record = {"raw_description": body.get("raw_description", body["prompt"]), "send_description": body["prompt"],
                   "prompt": body["enriched_prompt"], "plan": None, "rule_version": "legacy-direct",
@@ -2630,12 +2633,65 @@ def _design_preview(body):
         profile = _profile(str(body.get("profile_id", "")))
         compiled = compile_plan(body.get("prompt", ""), body.get("send_description"), body.get("design_plan"),
                                 reference=bool(references), model=profile.model)
+        batch_previews = []
+        batch_assignments = {}
+        batch_variants = {}
+        if compiled["plan"]["style_mode"] == "batch":
+            plan = compiled["plan"]
+            candidates = plan["style_ids"] or list(DESIGN_PRESETS["styles"])
+            seed = plan["random_seed"] or design_digest({
+                "references": list(references), "description": compiled["send_description"],
+                "style_ids": candidates, "preset_version": DESIGN_PRESETS["version"],
+            })
+            assignments = assign_batch_styles(candidates, list(references), seed, plan["palette_direction"])
+            compiled["plan"]["random_seed"] = seed
+            for assignment in assignments:
+                item_plan = {
+                    **{key: value for key, value in plan.items() if key != "style_configs"},
+                    "style_ids": assignment["style_ids"],
+                    "style_mode": "single",
+                    "palette_direction": assignment["palette_direction"],
+                    "selection_method": "batch",
+                    "random_seed": seed,
+                }
+                variant_key = design_digest({
+                    "style_ids": item_plan["style_ids"],
+                    "palette_direction": item_plan["palette_direction"],
+                })
+                variant = batch_variants.get(variant_key)
+                if variant is None:
+                    variant = compile_plan(
+                        compiled["raw_description"], compiled["send_description"], item_plan,
+                        reference=True, model=profile.model,
+                    )
+                    batch_variants[variant_key] = {key: variant[key] for key in (
+                        "raw_description", "send_description", "plan", "prompt", "rule_version",
+                        "preset_version", "prompt_chars", "can_generate",
+                    )}
+                reference_id = assignment["reference_id"]
+                batch_assignments[reference_id] = variant_key
+                batch_previews.append({
+                    **assignment,
+                    "variant_key": variant_key,
+                    "prompt": variant["prompt"],
+                    "prompt_chars": variant["prompt_chars"],
+                    "can_generate": variant["can_generate"],
+                })
+            first_variant = batch_variants[batch_assignments[assignments[0]["reference_id"]]]
+            compiled.update(
+                prompt=first_variant["prompt"],
+                prompt_chars=max(item["prompt_chars"] for item in batch_previews),
+                can_generate=all(item["can_generate"] for item in batch_previews),
+            )
         snapshot = {key: compiled[key] for key in ("raw_description", "send_description", "plan", "prompt",
                                                     "rule_version", "preset_version")}
         snapshot.update(model=_design_model_spec(profile, bool(references)),
                         references=references, reference_order=list(references),
                         reference_recipe=_reference_recipe() if references else None)
-        return {**compiled, "snapshot": snapshot, "fingerprint": design_digest(snapshot)}
+        if batch_previews:
+            snapshot.update(batch_assignments=batch_assignments, batch_variants=batch_variants)
+        return {**compiled, "batch_previews": batch_previews,
+                "snapshot": snapshot, "fingerprint": design_digest(snapshot)}
     except (TypeError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -2687,6 +2743,19 @@ def _confirmed_design(confirmation_id, profile, submission_id, reference, refere
             or snapshot["reference_recipe"] != _reference_recipe()))):
         raise _design_changed()
     return record, item_id
+
+
+def _confirmed_design_item(record, item_id):
+    snapshot = record["snapshot"]
+    if not snapshot.get("batch_assignments"):
+        return {key: snapshot[key] for key in ("raw_description", "send_description", "plan", "prompt",
+                                                "rule_version", "preset_version")}
+    variant_key = snapshot["batch_assignments"].get(item_id)
+    item = snapshot.get("batch_variants", {}).get(variant_key)
+    if not isinstance(item, dict):
+        raise _design_changed()
+    return {key: item[key] for key in ("raw_description", "send_description", "plan", "prompt",
+                                       "rule_version", "preset_version")}
 
 
 @app.post("/api/prompt-preview")
@@ -3094,10 +3163,11 @@ def _submit_generation(body: dict[str, Any], *, upload: UploadFile | None = None
         record, design_reference_id = _confirmed_design(
             confirmation_id, profile, submission_id, reference, reference_id, str(body.get("retry_of") or ""))
         snapshot = record["snapshot"]
-        prompt = snapshot["raw_description"]
-        style = snapshot["plan"]["style"] or ("随参考图" if reference else "自定义")
-        placement = "满版" if snapshot["plan"]["placement"] == "full" else "局部构图"
-        enriched_prompt = snapshot["prompt"]
+        item_snapshot = _confirmed_design_item(record, design_reference_id)
+        prompt = item_snapshot["raw_description"]
+        style = item_snapshot["plan"]["style"] or ("随参考图" if reference else "自定义")
+        placement = "满版" if item_snapshot["plan"]["placement"] == "full" else "局部构图"
+        enriched_prompt = item_snapshot["prompt"]
     else:
         record = None
         style = body.get("style")
@@ -3106,7 +3176,13 @@ def _submit_generation(body: dict[str, Any], *, upload: UploadFile | None = None
             raise HTTPException(status_code=400, detail="绘画方式或构图区域不受支持。")
         enriched_prompt = _direct_prompt(prompt, style, placement, profile.model, reference=reference)
     clean_body = {"prompt": prompt, "style": style, "placement": placement, "raw_description": str(body.get("prompt", "")),
-                  "enriched_prompt": enriched_prompt, "output_size": output_size, "confirmed_design": record}
+                  "enriched_prompt": enriched_prompt, "output_size": output_size, "confirmed_design": record,
+                  "confirmed_design_item": item_snapshot if confirmation_id else None,
+                  "batch_style_assignment": (
+                      {"style_ids": item_snapshot["plan"]["style_ids"],
+                       "palette_direction": item_snapshot["plan"]["palette_direction"]}
+                      if confirmation_id and record["snapshot"].get("batch_assignments") else None
+                  )}
     reference_path = None
     reference_name = ""
     if upload is not None:
