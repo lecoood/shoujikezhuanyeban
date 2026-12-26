@@ -30,6 +30,7 @@ const state = {
   convertingArtworkId: null,
   deletingArtworkIds: new Set(),
   deletedArtworkIds: new Set(),
+  uploadingArtworkPhoto: false,
   exporting: false,
   artworkReview: null,
   artworkReviewRequest: 0,
@@ -2287,6 +2288,51 @@ async function loadArtworks({ scrollAnchor } = {}) {
   fillDeliverySelect();
 }
 
+function chooseArtworkPhoto() {
+  if (retrievalOnly() || state.uploadingArtworkPhoto) return;
+  $("artwork-photo-file").click();
+}
+
+async function uploadArtworkPhoto(file) {
+  if (!file || retrievalOnly() || state.uploadingArtworkPhoto) return;
+  const scrollAnchor = state.selectedScreen === "artworks" ? captureWorkScrollAnchor() : null;
+  const form = new FormData();
+  form.append("file", file, file.name);
+  state.uploadingArtworkPhoto = true;
+  $("add-artwork-photo").disabled = true;
+  $("empty-add-artwork-photo").disabled = true;
+  setMessage("artwork-upload-message", "正在导入照片并准备 8 张商品场景预览……");
+  try {
+    const result = await api("/api/artworks/import", { method: "POST", body: form });
+    try {
+      await loadArtworks({ scrollAnchor });
+    } catch (error) {
+      state.artworks = [result, ...state.artworks.filter((artwork) => artwork.artwork_id !== result.artwork_id)];
+      updateArtworkStats();
+      if (state.selectedScreen === "artworks") {
+        renderArtworks({ preserveScroll: false });
+        restoreWorkScrollAnchor(scrollAnchor);
+      }
+      fillDeliverySelect();
+      setMessage("artwork-upload-message", `照片已添加，但列表刷新失败。${error.message}`, "error");
+      return;
+    }
+    const errors = Array.isArray(result.preview_errors) ? result.preview_errors : [];
+    if (errors.length) {
+      setMessage("artwork-upload-message", `照片已添加，${errors.length} 张场景预览未完成，可在作品预览中重试。`, "error");
+    } else {
+      setMessage("artwork-upload-message", `已添加「${result.title || file.name}」，可以预览 8 张场景并导出。`, "success");
+    }
+  } catch (error) {
+    setMessage("artwork-upload-message", `添加照片失败。${error.message}`, "error");
+  } finally {
+    state.uploadingArtworkPhoto = false;
+    const disabled = retrievalOnly();
+    $("add-artwork-photo").disabled = disabled;
+    $("empty-add-artwork-photo").disabled = disabled;
+  }
+}
+
 function startZipDownload(url) {
   if (!url) return;
   const link = document.createElement("a");
@@ -2802,6 +2848,9 @@ async function submitArtworkQuickExport(event) {
 
 function renderArtworks({ preserveScroll = true } = {}) {
   const anchor = preserveScroll ? captureWorkScrollAnchor() : null;
+  const photoUploadDisabled = retrievalOnly() || state.uploadingArtworkPhoto;
+  $("add-artwork-photo").disabled = photoUploadDisabled;
+  $("empty-add-artwork-photo").disabled = photoUploadDisabled;
   const query = $("artwork-search").value.trim().toLowerCase();
   const visible = state.artworks.filter((artwork) => !query || artwork.title.toLowerCase().includes(query) || artwork.prompt.toLowerCase().includes(query));
   const grid = $("artwork-grid");
@@ -3001,6 +3050,13 @@ $("new-work").addEventListener("click", () => {
 });
 $("new-work-from-list").addEventListener("click", () => $("new-work").click());
 $("empty-create").addEventListener("click", () => $("new-work").click());
+$("add-artwork-photo").addEventListener("click", chooseArtworkPhoto);
+$("empty-add-artwork-photo").addEventListener("click", chooseArtworkPhoto);
+$("artwork-photo-file").addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) uploadArtworkPhoto(file);
+});
 $("add-profile").addEventListener("click", () => { clearProfileForm(); onProviderTypeChanged(); $("profile-name").focus(); });
 $("provider-type").addEventListener("change", onProviderTypeChanged);
 $("profile-form").addEventListener("submit", saveProfile);

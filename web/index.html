@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f7f5">
   <title>印物工作台 · 天眼阶梯</title>
-  <link rel="stylesheet" href="/static/style.css?v=pod-style-50-1">
+  <link rel="stylesheet" href="/static/style.css?v=pod-local-photo-upload-1">
   <script defer src="/static/accounts.js?v=20261214.1"></script>
   <script defer src="/static/reference_queue.js?v=pod-design-1"></script>
-  <script defer src="/static/app.js?v=pod-style-50-1"></script>
+  <script defer src="/static/app.js?v=pod-local-photo-upload-1"></script>
 </head>
 <body>
   <datalist id="model-service-list"></datalist>
@@ -243,10 +243,11 @@
       </section>
 
       <section class="screen" id="screen-artworks">
-        <div class="page-heading"><div><div class="eyebrow">SAVED CREATIONS</div><h1>作品列表</h1><p>每次生成的图案和参数都保存在本机，可复用图案重新渲染样品图。</p></div><button class="button-primary" id="new-work-from-list">＋ 新建图案</button></div>
+        <div class="page-heading"><div><div class="eyebrow">SAVED CREATIONS</div><h1>作品列表</h1><p>每次生成的图案和参数都保存在本机，可复用图案重新渲染样品图。</p></div><div class="page-heading-actions"><button class="button-secondary" id="add-artwork-photo" type="button">＋ 添加照片</button><button class="button-primary" id="new-work-from-list" type="button">＋ 新建图案</button><input class="hidden" id="artwork-photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff"></div></div>
         <div class="list-toolbar"><div class="search-box"><span>⌕</span><input id="artwork-search" placeholder="搜索作品名称或提示词"></div><span class="muted" id="artwork-list-count">0 幅作品</span></div>
+        <p class="form-message hidden" id="artwork-upload-message" role="status"></p>
         <div class="artwork-grid" id="artwork-grid"></div>
-        <div class="empty-state hidden" id="artwork-empty"><span>▧</span><strong>还没有保存的作品</strong><p>生成图案后，它们会出现在这里。</p><button class="button-primary" id="empty-create">创建第一幅图案</button></div>
+        <div class="empty-state hidden" id="artwork-empty"><span>▧</span><strong>还没有保存的作品</strong><p>生成图案后，它们会出现在这里。</p><div class="empty-state-actions"><button class="button-secondary" id="empty-add-artwork-photo" type="button">添加本地照片</button><button class="button-primary" id="empty-create" type="button">创建第一幅图案</button></div></div>
       </section>
 
       <section class="screen" id="screen-exports">

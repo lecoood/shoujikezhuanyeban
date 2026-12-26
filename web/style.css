@@ -178,6 +178,8 @@ body{margin:0;
 .page-heading p{margin:7px 0 0;
   color:#89968f;
   font-size:11px}
+.page-heading-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.empty-state-actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
 .heading-tags{display:flex;
   gap:7px;
   flex-wrap:wrap;
@@ -1074,6 +1076,7 @@ input[type=range]{width:100%;
 .screen{padding:17px 11px 26px}
 .page-heading{align-items:flex-start;
   flex-direction:column}
+.page-heading-actions{width:100%;justify-content:flex-start}
 .heading-tags{justify-content:flex-start}
 .page-heading h1{font-size:19px}
 .stats-row{gap:7px}

@@ -194,6 +194,9 @@ class BrowserWorkbenchApiTests(unittest.TestCase):
         self.assertIn("PHONE CASE STUDIO", page.text)
         self.assertIn('id="print-art"', page.text)
         self.assertIn('id="scene-large-overlay"', page.text)
+        self.assertIn('id="add-artwork-photo"', page.text)
+        self.assertIn('id="empty-add-artwork-photo"', page.text)
+        self.assertIn('id="artwork-photo-file"', page.text)
         frontend = (web_server.WEB_DIR / "app.js").read_text(encoding="utf-8")
         self.assertIn("openPrintArtwork", frontend)
         self.assertIn("openArtworkReview", frontend)
@@ -237,6 +240,136 @@ class BrowserWorkbenchApiTests(unittest.TestCase):
             self.assertEqual(image.size, (384, 384))
         rejected = self.request("GET", "/api/health", headers={"Host": "outside.example"})
         self.assertEqual(rejected.status_code, 403)
+
+    def test_local_photo_import_creates_eight_scene_artwork_without_model_calls(self):
+        image = io.BytesIO()
+        Image.new("RGB", (140, 220), (32, 112, 156)).save(image, format="PNG")
+        rendered = []
+
+        def render_scene(artwork, index, *, force=False):
+            del force
+            preview_dir = web_server._scene_preview_dir(artwork.artwork_id, artwork.render_mode)
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            web_server._write_preview_renderer_version(artwork.artwork_id, artwork.render_mode)
+            output = preview_dir / f"scene_{index:02d}.png"
+            Image.new("RGB", (48, 48), (index * 20, 80, 120)).save(output)
+            rendered.append(index)
+            return output
+
+        with (
+            patch.object(web_server, "_ensure_scene_unlocked", side_effect=render_scene),
+            patch.object(web_server, "generate_image") as generate,
+        ):
+            response = self.request("POST", "/api/artworks/import", files={
+                "file": ("harbor-design.png", image.getvalue(), "image/png"),
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+            artwork = response.json()
+            self.assertEqual(artwork["title"], "harbor-design")
+            self.assertEqual(artwork["source_type"], "local_upload")
+            self.assertEqual(artwork["render_mode"], "direct")
+            self.assertEqual(artwork["composition_check"]["status"], "manual")
+            self.assertEqual(artwork["preview_errors"], [])
+            self.assertEqual([item["index"] for item in artwork["previews"]], list(range(1, 9)))
+            self.assertTrue(all(item["ready"] for item in artwork["previews"]))
+            self.assertEqual(rendered, list(range(1, 9)))
+            generate.assert_not_called()
+
+            listed = self.request("GET", "/api/artworks")
+            self.assertEqual(listed.status_code, 200, listed.text)
+            self.assertEqual([item["artwork_id"] for item in listed.json()], [artwork["artwork_id"]])
+            thumbnail = self.request("GET", artwork["thumbnail_url"])
+            self.assertEqual(thumbnail.status_code, 200, thumbnail.text)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                scenes = list(pool.map(
+                    lambda item: requests.get(self.base_url + item["thumbnail_url"], timeout=10),
+                    artwork["previews"],
+                ))
+            self.assertEqual([scene.status_code for scene in scenes], [200] * 8,
+                             [scene.text for scene in scenes])
+            with Image.open(io.BytesIO(self.request("GET", artwork["image_url"]).content)) as imported:
+                self.assertEqual(imported.size, (web_server.PRINT_WIDTH, web_server.PRINT_HEIGHT))
+                self.assertEqual(imported.mode, "RGB")
+                self.assertAlmostEqual(imported.info["dpi"][0], 500.0, delta=0.01)
+                self.assertAlmostEqual(imported.info["dpi"][1], 500.0, delta=0.01)
+
+            exported = self.request("POST", f"/api/artworks/{artwork['artwork_id']}/export", json={})
+            self.assertEqual(exported.status_code, 200, exported.text)
+            self.assertTrue(exported.json()["download_url"].endswith(".zip"))
+            download = self.request("GET", exported.json()["download_url"])
+            self.assertEqual(download.status_code, 200, download.text)
+            with zipfile.ZipFile(io.BytesIO(download.content)) as package:
+                self.assertIsNone(package.testzip())
+                production_name = f"{exported.json()['product_id']}_print.tif"
+                with Image.open(io.BytesIO(package.read(f"{exported.json()['product_id']}/{production_name}"))) as production:
+                    self.assertEqual(production.size, (web_server.PRINT_WIDTH, web_server.PRINT_HEIGHT))
+                    self.assertAlmostEqual(production.info["dpi"][0], 500.0, delta=0.01)
+                    self.assertAlmostEqual(production.info["dpi"][1], 500.0, delta=0.01)
+            self.assertEqual(self.request("GET", "/api/artworks").json(), [])
+        generate.assert_not_called()
+
+    def test_local_photo_import_rejects_invalid_large_and_transparent_images(self):
+        invalid = self.request("POST", "/api/artworks/import", files={
+            "file": ("broken.png", b"not an image", "image/png"),
+        })
+        self.assertEqual(invalid.status_code, 400, invalid.text)
+        oversized = self.request("POST", "/api/artworks/import", files={
+            "file": ("too-large.png", b"x" * (web_server.CUSTOMER_IMAGE_MAX_BYTES + 1), "image/png"),
+        })
+        self.assertEqual(oversized.status_code, 413, oversized.text)
+        transparent_file = io.BytesIO()
+        Image.new("RGBA", (80, 160), (20, 90, 160, 120)).save(transparent_file, format="PNG")
+        transparent = self.request("POST", "/api/artworks/import", files={
+            "file": ("transparent.png", transparent_file.getvalue(), "image/png"),
+        })
+        self.assertEqual(transparent.status_code, 422, transparent.text)
+        self.assertEqual(self.request("GET", "/api/artworks").json(), [])
+
+    def test_local_photo_import_is_private_to_the_uploading_account(self):
+        store = web_server.accounts()
+        store.initialize()
+        password = "example-password-123"
+        store.bootstrap("admin@example.test", password)
+        owner_invite = store.invite("owner@example.test", 7, None, "own", 10, 0, [], False)
+        other_invite = store.invite("other@example.test", 7, None, "own", 10, 0, [], False)
+        store.redeem(owner_invite, password, "activate")
+        store.redeem(other_invite, password, "activate")
+        members = {member["email"]: member["id"] for member in store.members()}
+        owner_id = members["owner@example.test"]
+        headers = {"Origin": self.base_url}
+        owner_cookie = {web_server.SESSION_COOKIE: store.login("owner@example.test", password, "tests")}
+        other_cookie = {web_server.SESSION_COOKIE: store.login("other@example.test", password, "tests")}
+        image = io.BytesIO()
+        Image.new("RGB", (64, 128), "teal").save(image, format="PNG")
+
+        def render_scene(artwork, index, *, force=False):
+            del force
+            preview_dir = web_server._scene_preview_dir(artwork.artwork_id, artwork.render_mode)
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            web_server._write_preview_renderer_version(artwork.artwork_id, artwork.render_mode)
+            output = preview_dir / f"scene_{index:02d}.png"
+            Image.new("RGB", (16, 16), "teal").save(output)
+            return output
+
+        with patch.object(web_server, "_ensure_scene_unlocked", side_effect=render_scene):
+            unauthorized = self.request("POST", "/api/artworks/import", headers=headers, files={
+                "file": ("private.png", image.getvalue(), "image/png"),
+            })
+            self.assertEqual(unauthorized.status_code, 401, unauthorized.text)
+            created = self.request("POST", "/api/artworks/import", headers=headers, cookies=owner_cookie, files={
+                "file": ("private.png", image.getvalue(), "image/png"),
+            })
+            self.assertEqual(created.status_code, 201, created.text)
+            artwork = created.json()
+            owner_list = self.request("GET", "/api/artworks", cookies=owner_cookie)
+            other_list = self.request("GET", "/api/artworks", cookies=other_cookie)
+            self.assertEqual([item["artwork_id"] for item in owner_list.json()], [artwork["artwork_id"]])
+            self.assertEqual(other_list.json(), [])
+            self.assertEqual(self.request("GET", artwork["image_url"], cookies=other_cookie).status_code, 404)
+        usage = store.member_usage(owner_id)
+        self.assertEqual(usage["daily_used"], 0)
+        self.assertEqual(usage["spent_rmb"], 0)
+        self.assertEqual(usage["charges"], [])
 
     def test_member_lifecycle_and_private_resources(self):
         store = web_server.accounts()

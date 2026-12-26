@@ -2861,6 +2861,97 @@ def list_artworks():
     return results
 
 
+def _create_local_artwork(contents: bytes, filename: str) -> tuple[Artwork, list[dict[str, Any]]]:
+    try:
+        with Image.open(io.BytesIO(contents)) as probe:
+            image_format = (probe.format or "").upper()
+            width, height = probe.size
+            if image_format not in CUSTOMER_IMAGE_FORMATS:
+                raise HTTPException(status_code=415, detail="仅支持 JPEG、PNG、WebP 或 TIFF 图片。")
+            if width < 64 or height < 64 or width * height > CUSTOMER_IMAGE_MAX_PIXELS:
+                raise HTTPException(status_code=413, detail="图片尺寸须至少为 64 × 64，且不超过 3000 万像素。")
+            probe.verify()
+        with Image.open(io.BytesIO(contents)) as source:
+            normalized = _normalize_customer_image(source)
+    except HTTPException:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(status_code=413, detail="图片像素数超过安全上限。") from exc
+    except (OSError, ValueError, Image.DecompressionBombWarning) as exc:
+        raise HTTPException(status_code=400, detail=f"无法读取本地照片：{exc}") from exc
+
+    if normalized.getchannel("A").getextrema()[0] < 255:
+        raise HTTPException(status_code=422, detail="暂不支持带透明区域的图片，请先导出为不透明的 JPG 或 PNG。")
+
+    print_artwork = fit_without_cropping(normalized.convert("RGB"), (PRINT_WIDTH, PRINT_HEIGHT)).convert("RGB")
+    composition_check = check_direct_artwork_format(print_artwork)
+    if composition_check.get("status") != "manual":
+        raise HTTPException(status_code=422, detail=composition_check.get("message", "照片无法适配当前印刷画布。"))
+
+    safe_filename = Path(filename.replace("\\", "/")).name
+    safe_filename = re.sub(r"[\x00-\x1f\x7f]", " ", safe_filename).strip()[:180] or "本地照片"
+    title = re.sub(r"[\r\n\t]", " ", Path(safe_filename).stem).strip()[:36] or "本地照片"
+    artwork_id = uuid.uuid4().hex
+    folder = _artwork_folder(artwork_id, create=True)
+    image_path = folder / "artwork.png"
+    temporary_path = image_path.with_suffix(".png.tmp")
+    artwork = Artwork(
+        artwork_id=artwork_id,
+        title=title,
+        prompt=f"本地导入的平面印花：{safe_filename}",
+        profile_id="local-upload",
+        model="本地照片导入",
+        template="UV Apple iPhone 17 Pro Max · 天眼阶梯",
+        style="本地上传",
+        palette=[],
+        placement="满版",
+        created_at=datetime.now().isoformat(timespec="seconds"),
+        image_path=str(image_path),
+        provider_type="local_upload",
+        source_type="local_upload",
+        render_mode="direct",
+        composition_check=composition_check,
+    )
+    try:
+        with _print_preview_lock(artwork_id):
+            print_artwork.save(temporary_path, format="PNG", dpi=(PRINT_DPI, PRINT_DPI), optimize=True)
+            temporary_path.replace(image_path)
+            _save_artwork(artwork)
+            _display_from_source(folder / "previews" / "display", "artwork", image_path)
+            preview_errors = []
+            for index in range(1, 9):
+                try:
+                    scene_path = _ensure_scene_unlocked(artwork, index)
+                    _display_from_source(scene_path.parent / "display", scene_path.stem, scene_path)
+                except Exception as exc:
+                    preview_errors.append({"index": index, "message": str(exc)[:500]})
+    except Exception:
+        temporary_path.unlink(missing_ok=True)
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return artwork, preview_errors
+
+
+@app.post("/api/artworks/import", status_code=201)
+async def import_local_artwork(file: UploadFile = File(...)):
+    try:
+        contents = await file.read(CUSTOMER_IMAGE_MAX_BYTES + 1)
+    finally:
+        await file.close()
+    if len(contents) > CUSTOMER_IMAGE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="照片文件超过 20 MB 上限。")
+    filename = file.filename or "本地照片"
+    try:
+        artwork, preview_errors = await _preview_work(_create_local_artwork, contents, filename)
+    except HTTPException:
+        raise
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=422, detail=f"添加照片失败：{exc}") from exc
+    result = _public_artwork(artwork)
+    result["preview_errors"] = preview_errors
+    return JSONResponse(result, status_code=201)
+
+
 @app.get("/api/exports")
 def list_exports():
     with EXPORT_INDEX_LOCK:
